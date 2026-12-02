@@ -276,12 +276,17 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
     cross_regime_results: Dict[str, Any] = {}
 
     # 1. other/ held-out evaluation
-    heldout_res = evaluate_heldout([11, 12, 13, 14])
+    heldout_res = evaluate_heldout([11, 12, 13, 14], output_dir=output_dir)
+    m_other = heldout_res["aggregate_metrics"]
     cross_regime_results["other_heldout"] = {
         "regime_name": "other (quarantined held-out 11..14)",
         "description": "Baseline experimental regime held-out evaluation split",
-        "raw_metrics": heldout_res["aggregate_metrics"],
-        "findings": "High in-regime generalization: F1=90.62%, Accuracy=93.53%, FPR=7.52% across 4,066 test samples."
+        "raw_metrics": m_other,
+        "findings": (
+            f"High in-regime generalization: F1={m_other['f1_score']*100:.2f}%, "
+            f"Accuracy={m_other['accuracy']*100:.2f}%, FPR={m_other['false_positive_rate']*100:.2f}% "
+            f"across {m_other['n_samples']:,} test samples."
+        )
     }
 
     # 2. anomaly-free evaluation
@@ -384,21 +389,52 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
             "fault_preserving_adapted_metrics": m_adaptive,
             "per_file_breakdown": per_file_breakdown,
             "findings": (
-                f"Raw unadapted evaluation suffers from 100% false-positive flood (FPR: {m_raw['false_positive_rate']*100:.2f}%) "
-                f"due to setpoint shift. Naive mean-shift centering eliminates false positives but causes a 0-TP / 100% FN trade-off. "
+                f"Raw unadapted evaluation yields {m_raw['recall']*100:.2f}% raw recall and "
+                f"{m_raw['false_positive_rate']*100:.2f}% raw FPR (all shifted rows predicted normal "
+                f"without baseline adaptation: TP={m_raw['tp']}, FP={m_raw['fp']}, FN={m_raw['fn']}). "
+                f"Naive mean-shift centering suppresses false positives (FPR={m_naive['false_positive_rate']*100:.2f}%) "
+                f"but degrades fault recall to {m_naive['recall']*100:.2f}% (TP={m_naive['tp']}, FN={m_naive['fn']}). "
                 f"Fault-preserving adaptation (rate-of-change delta features + local standardized z-score thresholding) "
-                f"recovers strong anomaly detection: Recall={m_adaptive['recall']*100:.2f}%, Precision={m_adaptive['precision']*100:.2f}%, "
+                f"recovers anomaly detection: Recall={m_adaptive['recall']*100:.2f}%, Precision={m_adaptive['precision']*100:.2f}%, "
                 f"F1={m_adaptive['f1_score']*100:.2f}%, FPR={m_adaptive['false_positive_rate']*100:.2f}% across {m_adaptive['n_samples']:,} samples."
             )
         }
 
-    # Honest architectural conclusion
+    # Honest architectural conclusion derived dynamically from computed metrics
+    v1_raw = cross_regime_results.get("valve1", {}).get("raw_unadapted_metrics", {})
+    v1_naive = cross_regime_results.get("valve1", {}).get("naive_mean_shift_metrics", {})
+    v1_adapt = cross_regime_results.get("valve1", {}).get("fault_preserving_adapted_metrics", {})
+    v2_raw = cross_regime_results.get("valve2", {}).get("raw_unadapted_metrics", {})
+    v2_naive = cross_regime_results.get("valve2", {}).get("naive_mean_shift_metrics", {})
+    v2_adapt = cross_regime_results.get("valve2", {}).get("fault_preserving_adapted_metrics", {})
+    af_raw = cross_regime_results.get("anomaly_free", {}).get("raw_metrics", {})
+
     summary_conclusions = [
-        "In-Regime Generalization: The model achieves strong generalization on 'other' held-out test data (F1: 90.62%, Acc: 93.53%, FPR: 7.52%).",
-        "Steady-State Specificity: Zero false alarms across 9,405 samples on 'anomaly-free' (FPR: 0.00%, Accuracy: 100.0%).",
-        "Cross-Regime Shift Honesty: Unadapted single-regime models experience catastrophic false alarms (FPR: 100.0%) when applied directly to shifted hydraulic regimes (valve1, valve2) without setpoint adaptation.",
-        "Naive Centering Pitfall: Naive mean subtraction collapses the anomaly signature along with the baseline, creating a 0-TP / 100% false-negative failure mode.",
-        "Fault-Preserving Adaptive Solution: Combining rate-of-change / delta features with local standardized variance-scaled thresholds resolves both failure modes, achieving F1=69.6% (Recall=85.0%, FPR=31.5%) on valve1 and F1=64.0% (Recall=63.7%, FPR=19.2%) on valve2."
+        (
+            f"In-Regime Generalization: The model achieves strong generalization on 'other' held-out test data "
+            f"(F1: {m_other['f1_score']*100:.2f}%, Acc: {m_other['accuracy']*100:.2f}%, FPR: {m_other['false_positive_rate']*100:.2f}%)."
+        ),
+        (
+            f"Steady-State Specificity: Zero false alarms across {af_raw.get('n_samples', 0):,} samples on 'anomaly-free' "
+            f"(FPR: {af_raw.get('false_positive_rate', 0)*100:.2f}%, Accuracy: {af_raw.get('accuracy', 0)*100:.1f}%)."
+        ),
+        (
+            f"Cross-Regime Shift Honesty: Without baseline adaptation, the causal single-regime model yields "
+            f"{v1_raw.get('recall', 0)*100:.2f}% raw recall / {v1_raw.get('false_positive_rate', 0)*100:.2f}% raw FPR on valve1 and "
+            f"{v2_raw.get('recall', 0)*100:.2f}% raw recall / {v2_raw.get('false_positive_rate', 0)*100:.2f}% raw FPR on valve2 "
+            f"(all shifted rows predicted normal without baseline adaptation)."
+        ),
+        (
+            f"Naive Centering Pitfall: Naive mean subtraction attenuates fault signatures along with the baseline shift, "
+            f"yielding only {v1_naive.get('recall', 0)*100:.2f}% recall on valve1 and {v2_naive.get('recall', 0)*100:.2f}% recall on valve2."
+        ),
+        (
+            f"Fault-Preserving Adaptive Solution: Combining rate-of-change / delta features with local standardized "
+            f"variance-scaled thresholds resolves both failure modes, achieving F1={v1_adapt.get('f1_score', 0)*100:.1f}% "
+            f"(Recall={v1_adapt.get('recall', 0)*100:.1f}%, FPR={v1_adapt.get('false_positive_rate', 0)*100:.2f}%) on valve1 and "
+            f"F1={v2_adapt.get('f1_score', 0)*100:.1f}% (Recall={v2_adapt.get('recall', 0)*100:.1f}%, "
+            f"FPR={v2_adapt.get('false_positive_rate', 0)*100:.2f}%) on valve2."
+        )
     ]
 
     report_data = {
@@ -439,13 +475,13 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
                 rm = reg_info["raw_unadapted_metrics"]
                 f.write(f"  [RAW UNADAPTED EVALUATION]\n")
                 f.write(f"    Samples: {rm['n_samples']:,} (Anom: {rm['n_anomalies']:,}, Norm: {rm['n_normal']:,})\n")
-                f.write(f"    Accuracy: {rm['accuracy']*100:.2f}% | FPR: {rm['false_positive_rate']*100:.2f}% | Precision: {rm['precision']*100:.2f}%\n")
+                f.write(f"    Accuracy: {rm['accuracy']*100:.2f}% | Recall: {rm['recall']*100:.2f}% | FPR: {rm['false_positive_rate']*100:.2f}% | Precision: {rm['precision']*100:.2f}%\n")
                 f.write(f"    Confusion: TP={rm['tp']}, TN={rm['tn']}, FP={rm['fp']}, FN={rm['fn']}\n")
             if "naive_mean_shift_metrics" in reg_info:
                 nm = reg_info["naive_mean_shift_metrics"]
                 f.write(f"  [NAIVE MEAN-SHIFT ADAPTED EVALUATION]\n")
                 f.write(f"    Accuracy: {nm['accuracy']*100:.2f}% | FPR: {nm['false_positive_rate']*100:.2f}% | Recall: {nm['recall']*100:.2f}%\n")
-                f.write(f"    Confusion: TP={nm['tp']}, TN={nm['tn']}, FP={nm['fp']}, FN={nm['fn']} (0-TP Collapse)\n")
+                f.write(f"    Confusion: TP={nm['tp']}, TN={nm['tn']}, FP={nm['fp']}, FN={nm['fn']} (Recall Attenuated)\n")
             if "fault_preserving_adapted_metrics" in reg_info:
                 am = reg_info["fault_preserving_adapted_metrics"]
                 f.write(f"  [FAULT-PRESERVING DELTA / Z-SCORE ADAPTED EVALUATION]\n")

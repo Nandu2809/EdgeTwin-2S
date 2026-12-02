@@ -213,6 +213,110 @@ class TestMLPipeline(unittest.TestCase):
         with self.assertRaises(ValueError):
             predict_reading(None)
 
+    # =========================================================================
+    # Test Category 4: Physical Bounds, Unit Validation, Timestamp & Threading
+    # =========================================================================
+
+    def test_physical_range_violation_returns_sensor_fault(self):
+        """Out-of-bounds physical values (e.g., Temperature=-1000) must return SENSOR_FAULT with degraded=True."""
+        bad_temp = dict(self.valid_8_feature_sample)
+        bad_temp["Temperature"] = -1000.0
+        res = predict_reading(bad_temp)
+        self.assertEqual(res["status"], "SENSOR_FAULT")
+        self.assertIs(res["degraded"], True)
+        self.assertIs(res["ml_available"], False)
+        self.assertIsNone(res["anomaly_probability"])
+        self.assertGreater(len(res["validation_errors"]), 0)
+        self.assertTrue(any("Temperature" in e for e in res["validation_errors"]))
+
+        for key, bad_val in [
+            ("Thermocouple", 350.0),
+            ("Pressure", -1.0),
+            ("Pressure", 55.0),
+            ("Current", -0.5),
+            ("Voltage", -10.0),
+            ("Accelerometer1RMS", -0.1),
+            ("Accelerometer2RMS", -0.1),
+            ("Volume Flow RateRMS", -5.0),
+        ]:
+            sample = dict(self.valid_8_feature_sample)
+            sample[key] = bad_val
+            r = predict_reading(sample)
+            self.assertEqual(r["status"], "SENSOR_FAULT", f"Expected SENSOR_FAULT for {key}={bad_val}")
+            self.assertIs(r["degraded"], True)
+            self.assertIs(r["ml_available"], False)
+
+    def test_unit_mismatch_kelvin_rejected(self):
+        """Mismatched engineering units such as Kelvin must be rejected pre-inference."""
+        bad_units_dict = dict(self.valid_8_feature_sample)
+        bad_units_dict["units"] = {"Temperature": "Kelvin", "Pressure": "bar"}
+        res1 = predict_reading(bad_units_dict)
+        self.assertEqual(res1["status"], "SENSOR_FAULT")
+        self.assertIs(res1["degraded"], True)
+        self.assertIs(res1["ml_available"], False)
+        self.assertTrue(any("Kelvin" in e for e in res1["validation_errors"]))
+
+        bad_unit_tag = dict(self.valid_8_feature_sample)
+        bad_unit_tag["unit"] = "Kelvin"
+        res2 = predict_reading(bad_unit_tag)
+        self.assertEqual(res2["status"], "SENSOR_FAULT")
+        self.assertIs(res2["degraded"], True)
+
+        valid_units = dict(self.valid_8_feature_sample)
+        valid_units["units"] = {"Temperature": "°C", "Thermocouple": "C", "Pressure": "bar"}
+        res_ok = predict_reading(valid_units)
+        self.assertIs(res_ok["ml_available"], True)
+        self.assertIs(res_ok["degraded"], False)
+
+    def test_stale_and_future_timestamp_rejected(self):
+        """Pre-2020 timestamps, stale telemetry (>60s old), and >10s future skew must be flagged degraded."""
+        stale_2000 = dict(self.valid_8_feature_sample)
+        stale_2000["timestamp"] = "2000-01-01T00:00:00Z"
+        res_2000 = predict_reading(stale_2000)
+        self.assertEqual(res_2000["status"], "SENSOR_FAULT")
+        self.assertIs(res_2000["degraded"], True)
+        self.assertIs(res_2000["ml_available"], False)
+        self.assertTrue(any("2020" in e or "Stale" in e for e in res_2000["validation_errors"]))
+
+        ref_ts = 1764657600.0  # 2025-12-02 UTC
+        stale_90s = dict(self.valid_8_feature_sample)
+        stale_90s["timestamp"] = ref_ts - 90.0
+        res_90s = predict_reading(stale_90s, reference_timestamp=ref_ts)
+        self.assertEqual(res_90s["status"], "SENSOR_FAULT")
+        self.assertIs(res_90s["degraded"], True)
+
+        future_30s = dict(self.valid_8_feature_sample)
+        future_30s["timestamp"] = ref_ts + 30.0
+        res_future = predict_reading(future_30s, reference_timestamp=ref_ts)
+        self.assertEqual(res_future["status"], "SENSOR_FAULT")
+        self.assertIs(res_future["degraded"], True)
+
+        fresh = dict(self.valid_8_feature_sample)
+        fresh["timestamp"] = ref_ts - 10.0
+        res_fresh = predict_reading(fresh, reference_timestamp=ref_ts)
+        self.assertIs(res_fresh["ml_available"], True)
+        self.assertIs(res_fresh["degraded"], False)
+
+    def test_concurrent_four_worker_thread_safety_and_env_guards(self):
+        """OpenMP thread guards must be set to 1 and 4 concurrent workers must succeed cleanly."""
+        import os
+        import concurrent.futures
+
+        for env_key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            self.assertEqual(os.environ.get(env_key), "1")
+
+        def worker(_idx: int):
+            r = predict_reading(self.valid_8_feature_sample)
+            return r["ml_available"], r["anomaly_probability"]
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+            results = list(executor.map(worker, range(40)))
+
+        self.assertEqual(len(results), 40)
+        for ml_ok, prob in results:
+            self.assertTrue(ml_ok)
+            self.assertTrue(0.0 <= prob <= 1.0)
+
 
 def run_tests() -> int:
     """Run all assertions and return exit code 0 on success, non-zero on failure."""

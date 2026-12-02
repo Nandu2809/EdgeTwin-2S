@@ -4,7 +4,7 @@
 
 Model Version:         2.0.0-calibrated
 Calibrated Threshold:  0.3300
-Model Bundle SHA256:   49680cc0b83c72b5688b601cf8aea203d387596d6c39bb662670f6bd14903e2f
+Model Bundle SHA256:   b02335ec63dda678e145671f59ca5cd6e9f4be6d1bd276128aec6e8bc4b4ebc3
 Data Split Discipline: Leak-Free Grouped (Train 1..8, Val 9..10, Test 11..14)
 Data Leakage Check:    PASSED (0 overlapping rows)
 

@@ -1,6 +1,6 @@
 {
   "manifest_version": "1.0.0",
-  "created_timestamp": "2026-11-26T19:06:24.977462",
+  "created_timestamp": "2026-12-02T12:31:19.971552",
   "dataset_name": "SKAB (Skoltech Anomaly Benchmark)",
   "dataset_files": {
     "other/1.csv": {
@@ -162,7 +162,7 @@
   },
   "artifact_provenance": {
     "primary_model_path": "models/random_forest.joblib",
-    "primary_model_sha256": "49680cc0b83c72b5688b601cf8aea203d387596d6c39bb662670f6bd14903e2f",
+    "primary_model_sha256": "b02335ec63dda678e145671f59ca5cd6e9f4be6d1bd276128aec6e8bc4b4ebc3",
     "secondary_model_path": null,
     "secondary_model_status": "DEDUPLICATED (redundant scripts/models/ copy eliminated)",
     "model_version": "2.0.0-calibrated",

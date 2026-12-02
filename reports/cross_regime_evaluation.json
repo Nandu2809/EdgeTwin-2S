@@ -1,6 +1,6 @@
 {
   "report_name": "EdgeSentinel SKAB Cross-Regime Generalization & Regime Handling Audit",
-  "timestamp": "2026-11-26T19:35:24.474317",
+  "timestamp": "2026-12-02T12:37:57.370355",
   "model_version": "2.0.0-calibrated",
   "decision_threshold": 0.33,
   "regime_evaluations": {
@@ -55,7 +55,7 @@
           ]
         }
       },
-      "findings": "High in-regime generalization: F1=90.62%, Accuracy=93.53%, FPR=7.52% across 4,066 test samples."
+      "findings": "High in-regime generalization: F1=96.68%, Accuracy=97.86%, FPR=0.91% across 4,066 test samples."
     },
     "anomaly_free": {
       "regime_name": "anomaly-free (continuous nominal benchmark)",
@@ -406,7 +406,7 @@
           "specificity": 0.643432
         }
       },
-      "findings": "Raw unadapted evaluation suffers from 100% false-positive flood (FPR: 0.00%) due to setpoint shift. Naive mean-shift centering eliminates false positives but causes a 0-TP / 100% FN trade-off. Fault-preserving adaptation (rate-of-change delta features + local standardized z-score thresholding) recovers strong anomaly detection: Recall=85.92%, Precision=56.89%, F1=68.46%, FPR=34.66% across 18,160 samples."
+      "findings": "Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=6309). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 29.13% (TP=1838, FN=4471). Fault-preserving adaptation (rate-of-change delta features + local standardized z-score thresholding) recovers anomaly detection: Recall=85.92%, Precision=56.89%, F1=68.46%, FPR=34.66% across 18,160 samples."
     },
     "valve2": {
       "regime_name": "valve2 (hydraulic throttling operating regime)",
@@ -542,14 +542,14 @@
           "specificity": 0.955
         }
       },
-      "findings": "Raw unadapted evaluation suffers from 100% false-positive flood (FPR: 0.00%) due to setpoint shift. Naive mean-shift centering eliminates false positives but causes a 0-TP / 100% FN trade-off. Fault-preserving adaptation (rate-of-change delta features + local standardized z-score thresholding) recovers strong anomaly detection: Recall=64.93%, Precision=61.52%, F1=63.18%, FPR=22.04% across 4,312 samples."
+      "findings": "Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=1517). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 7.65% (TP=116, FN=1401). Fault-preserving adaptation (rate-of-change delta features + local standardized z-score thresholding) recovers anomaly detection: Recall=64.93%, Precision=61.52%, F1=63.18%, FPR=22.04% across 4,312 samples."
     }
   },
   "engineering_conclusions": [
-    "In-Regime Generalization: The model achieves strong generalization on 'other' held-out test data (F1: 90.62%, Acc: 93.53%, FPR: 7.52%).",
+    "In-Regime Generalization: The model achieves strong generalization on 'other' held-out test data (F1: 96.68%, Acc: 97.86%, FPR: 0.91%).",
     "Steady-State Specificity: Zero false alarms across 9,405 samples on 'anomaly-free' (FPR: 0.00%, Accuracy: 100.0%).",
-    "Cross-Regime Shift Honesty: Unadapted single-regime models experience catastrophic false alarms (FPR: 100.0%) when applied directly to shifted hydraulic regimes (valve1, valve2) without setpoint adaptation.",
-    "Naive Centering Pitfall: Naive mean subtraction collapses the anomaly signature along with the baseline, creating a 0-TP / 100% false-negative failure mode.",
-    "Fault-Preserving Adaptive Solution: Combining rate-of-change / delta features with local standardized variance-scaled thresholds resolves both failure modes, achieving F1=69.6% (Recall=85.0%, FPR=31.5%) on valve1 and F1=64.0% (Recall=63.7%, FPR=19.2%) on valve2."
+    "Cross-Regime Shift Honesty: Without baseline adaptation, the causal single-regime model yields 0.00% raw recall / 0.00% raw FPR on valve1 and 0.00% raw recall / 0.00% raw FPR on valve2 (all shifted rows predicted normal without baseline adaptation).",
+    "Naive Centering Pitfall: Naive mean subtraction attenuates fault signatures along with the baseline shift, yielding only 29.13% recall on valve1 and 7.65% recall on valve2.",
+    "Fault-Preserving Adaptive Solution: Combining rate-of-change / delta features with local standardized variance-scaled thresholds resolves both failure modes, achieving F1=68.5% (Recall=85.9%, FPR=34.66%) on valve1 and F1=63.2% (Recall=64.9%, FPR=22.04%) on valve2."
   ]
 }

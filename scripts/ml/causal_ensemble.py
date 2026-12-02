@@ -9,6 +9,13 @@ Combines regularized Random Forest / ensemble probability outputs with:
 Strictly causal: zero future leakage, past-only historical operations.
 """
 
+import os
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+
 from typing import Optional, List, Union
 import numpy as np
 import pandas as pd
@@ -51,10 +58,26 @@ class CausalSKABEnsemble(BaseEstimator, ClassifierMixin):
         return self
 
     def predict_proba(self, X):
-        if hasattr(X, "columns"):
-            df = X.copy()
-        else:
+        # Fast path for single-row streaming NumPy inference avoiding DataFrame allocation overhead
+        if not hasattr(X, "columns"):
+            arr = np.asarray(X, dtype=np.float32)
+            if arr.ndim == 2 and arr.shape[0] == 1:
+                if self.base_estimator is not None:
+                    raw_probs = self.base_estimator.predict_proba(arr)[:, 1]
+                    p1 = float(raw_probs[0])
+                else:
+                    p1 = 0.0
+                return np.array([[1.0 - p1, p1]])
             df = pd.DataFrame(X, columns=RAW_FEATURES)
+        else:
+            df = X.copy()
+            if len(df) == 1:
+                if self.base_estimator is not None:
+                    raw_probs = self.base_estimator.predict_proba(df[RAW_FEATURES].to_numpy(dtype=np.float32))[:, 1]
+                    p1 = float(raw_probs[0])
+                else:
+                    p1 = 0.0
+                return np.array([[1.0 - p1, p1]])
             
         n = len(df)
         if self.base_estimator is not None:

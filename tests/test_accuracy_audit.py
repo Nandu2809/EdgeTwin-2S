@@ -447,6 +447,35 @@ class TestAccuracyCalibrationAudit(unittest.TestCase):
         import shutil
         shutil.rmtree(scratch_dir)
 
+    def test_12_cross_regime_report_consistency(self):
+        """Verify cross_regime_evaluation.txt and .json prose match confusion matrices with zero contradictions."""
+        json_path = REPORTS_DIR / "cross_regime_evaluation.json"
+        txt_path = REPORTS_DIR / "cross_regime_evaluation.txt"
+        self.assertTrue(json_path.exists())
+        self.assertTrue(txt_path.exists())
+
+        cr_data = json.loads(json_path.read_text(encoding="utf-8"))
+        cr_txt = txt_path.read_text(encoding="utf-8")
+
+        # No contradictory 100% FPR claims when TP=0, FP=0
+        self.assertNotIn("100% false-positive flood", cr_txt)
+        self.assertNotIn("catastrophic false alarms (FPR: 100.0%)", cr_txt)
+
+        for reg in ("valve1", "valve2"):
+            raw_m = cr_data["regime_evaluations"][reg]["raw_unadapted_metrics"]
+            self.assertEqual(raw_m["tp"], 0)
+            self.assertEqual(raw_m["fp"], 0)
+            self.assertEqual(raw_m["recall"], 0.0)
+            self.assertEqual(raw_m["false_positive_rate"], 0.0)
+            findings = cr_data["regime_evaluations"][reg]["findings"]
+            self.assertIn("0.00% raw recall", findings)
+            self.assertIn("0.00% raw FPR", findings)
+
+        other_findings = cr_data["regime_evaluations"]["other_heldout"]["findings"]
+        self.assertIn("97.86%", other_findings)
+        self.assertIn("96.68%", other_findings)
+        self.assertIn("0.91%", other_findings)
+
 
 def generate_accuracy_audit_reports() -> Dict[str, Any]:
     """Execute full audit calculations, generate distributions, and export reports."""

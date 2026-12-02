@@ -2,7 +2,7 @@
   "audit_name": "EdgeSentinel End-to-End Accuracy, Calibration & Edge-Case Audit",
   "model_version": "2.0.0-calibrated",
   "calibrated_threshold": 0.33,
-  "model_sha256": "49680cc0b83c72b5688b601cf8aea203d387596d6c39bb662670f6bd14903e2f",
+  "model_sha256": "b02335ec63dda678e145671f59ca5cd6e9f4be6d1bd276128aec6e8bc4b4ebc3",
   "aggregate_performance": {
     "n_samples": 4066,
     "n_anomalies": 1327,

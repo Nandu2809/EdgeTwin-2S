@@ -19,15 +19,24 @@ Preserves the existing trained Random Forest model, calibrated threshold, and st
    - Primed on module load to curb cold-start latency spikes.
 """
 
+import os
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+
 import sys
 from pathlib import Path
+from datetime import datetime, timezone
 import json
+import time
 import warnings
 import math
 import joblib
 import numpy as np
 from collections import deque
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Tuple, Union
 
 # Canonical Model Path & Project Root
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -61,15 +70,24 @@ classes = list(model.classes_)
 ANOMALY_INDEX = classes.index(1) if 1 in classes else 1
 
 # Optimize thread dispatch for deterministic sub-10ms edge inference
-if hasattr(model, "n_jobs"):
-    try:
-        model.n_jobs = 1
-    except Exception:
-        pass
+for _m in (model, getattr(model, "base_estimator", None)):
+    if _m is not None and hasattr(_m, "n_jobs"):
+        try:
+            _m.n_jobs = 1
+        except Exception:
+            pass
 
-# Cache Cython tree pointers to bypass joblib Python generator overhead for single-row calls
+# Cache Cython tree pointers and normalized leaf probabilities to eliminate per-call allocations
 _trees = [e.tree_ for e in model.estimators_] if hasattr(model, "estimators_") else None
 _n_trees = len(_trees) if _trees else 1
+_tree_leaf_probs = (
+    [
+        (t.value[:, 0, :] / np.maximum(t.value[:, 0, :].sum(axis=1, keepdims=True), 1e-12)).tolist()
+        for t in _trees
+    ]
+    if _trees is not None
+    else None
+)
 
 # Standard field alias map for snake_case sensor input normalization
 FIELD_ALIAS_MAP = {
@@ -95,6 +113,39 @@ BASELINE_STATS = {
     "Volume Flow RateRMS": {"mean": 98.50, "std": 38.00}
 }
 
+# Precomputed arrays/tuples for lock-free zero-allocation hot-path computation
+_BASE_MEANS_ARR = np.array([BASELINE_STATS[f]["mean"] for f in REQUIRED_FEATURES], dtype=np.float64)
+_BASE_STDS_ARR = np.array([BASELINE_STATS[f]["std"] for f in REQUIRED_FEATURES], dtype=np.float64)
+_FEAT_IMPS = tuple(float(feature_importances.get(f, 0.125)) for f in REQUIRED_FEATURES)
+
+# Physical plausibility limits (lower_bound, upper_bound or None)
+PHYSICAL_BOUNDS: Dict[str, Tuple[Optional[float], Optional[float]]] = {
+    "Temperature": (-40.0, 300.0),
+    "Thermocouple": (-40.0, 300.0),
+    "Pressure": (0.0, 50.0),
+    "Current": (0.0, None),
+    "Voltage": (0.0, None),
+    "Accelerometer1RMS": (0.0, None),
+    "Accelerometer2RMS": (0.0, None),
+    "Volume Flow RateRMS": (0.0, None),
+}
+
+# Accepted normalized unit strings per channel
+ACCEPTED_UNITS: Dict[str, set] = {
+    "Temperature": {"c", "°c", "degc", "deg_c", "celsius"},
+    "Thermocouple": {"c", "°c", "degc", "deg_c", "celsius"},
+    "Pressure": {"bar", "bars"},
+    "Current": {"a", "amp", "amps", "ampere", "amperes"},
+    "Voltage": {"v", "volt", "volts"},
+    "Accelerometer1RMS": {"g", "m/s2", "m/s^2", "m/s²", "rms"},
+    "Accelerometer2RMS": {"g", "m/s2", "m/s^2", "m/s²", "rms"},
+    "Volume Flow RateRMS": {"l/min", "lpm", "kg/h", "m3/h", "m^3/h", "rms"},
+}
+
+MAX_TIMESTAMP_AGE_SECONDS = 60.0
+MAX_FUTURE_SKEW_SECONDS = 10.0
+MIN_VALID_YEAR = 2020
+
 
 class StreamingDriftDetector:
     """
@@ -115,19 +166,17 @@ class StreamingDriftDetector:
         Returns: (drift_detected, psi_score, advisory_message)
         """
         self.history.append(feature_values)
-        if len(self.history) < 20:
+        # Snapshot safely without coarse global lock (concurrent deque iteration guard)
+        snapshot = list(self.history)
+        if len(snapshot) < 20:
             return False, 0.0, "Window accumulating"
 
         # Calculate Population Stability Index (PSI) proxy on normalized deviations
-        recent_arr = np.array(self.history)
+        recent_arr = np.asarray(snapshot, dtype=np.float64)
         recent_means = np.mean(recent_arr, axis=0)
-        recent_stds = np.std(recent_arr, axis=0) + 1e-6
 
-        # Standardized z-score drift
-        base_means = np.array([BASELINE_STATS[f]["mean"] for f in REQUIRED_FEATURES])
-        base_stds = np.array([BASELINE_STATS[f]["std"] for f in REQUIRED_FEATURES])
-
-        z_shifts = np.abs(recent_means - base_means) / base_stds
+        # Standardized z-score drift against precomputed training baseline stats
+        z_shifts = np.abs(recent_means - _BASE_MEANS_ARR) / _BASE_STDS_ARR
         max_shift = float(np.max(z_shifts))
         mean_shift = float(np.mean(z_shifts))
 
@@ -195,15 +244,151 @@ def compute_sensor_attribution(normalized_input: Dict[str, float]) -> List[Dict[
     return attributions
 
 
+def _parse_timestamp_utc(raw_ts: Any) -> Tuple[Optional[datetime], Optional[str]]:
+    """Parse numeric epoch or ISO-8601 timestamp into timezone-aware UTC datetime."""
+    if isinstance(raw_ts, datetime):
+        dt = raw_ts if raw_ts.tzinfo is not None else raw_ts.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc), None
+
+    if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool):
+        val = float(raw_ts)
+        if not np.isfinite(val):
+            return None, f"Timestamp contains non-finite numeric value: {raw_ts!r}"
+        # Handle millisecond epochs cleanly
+        if abs(val) > 1e12:
+            val /= 1000.0
+        try:
+            return datetime.fromtimestamp(val, tz=timezone.utc), None
+        except (OverflowError, OSError, ValueError) as err:
+            return None, f"Invalid numeric epoch timestamp '{raw_ts}': {err}"
+
+    if isinstance(raw_ts, str):
+        txt = raw_ts.strip()
+        if txt.endswith("Z"):
+            txt = txt[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(txt)
+        except ValueError as err:
+            return None, f"Invalid ISO-8601 timestamp '{raw_ts}': {err}"
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt, None
+
+    return None, f"Unsupported timestamp type: {type(raw_ts).__name__}"
+
+
+def _validate_telemetry_pre_inference(
+    sensor_reading: Dict[str, Any],
+    vals: List[float],
+    reference_timestamp: Optional[Union[datetime, int, float, str]] = None,
+) -> List[str]:
+    """
+    Validate physical plausibility bounds, engineering units, and timestamp freshness
+    before running ML inference.
+    """
+    errors: List[str] = []
+
+    # 1. Physical plausibility bounds check
+    for feat, val in zip(REQUIRED_FEATURES, vals):
+        low, high = PHYSICAL_BOUNDS.get(feat, (None, None))
+        if low is not None and val < low:
+            if high is not None:
+                errors.append(f"{feat}={val} outside physical bounds [{low}, {high}].")
+            else:
+                errors.append(f"{feat}={val} outside physical bounds (>= {low}).")
+        elif high is not None and val > high:
+            errors.append(f"{feat}={val} outside physical bounds [{low}, {high}].")
+
+    # 2. Engineering unit validation (when unit metadata is provided)
+    unit_entries: List[Tuple[str, Any]] = []
+    for meta_key in ("units", "unit"):
+        if meta_key in sensor_reading and sensor_reading[meta_key] is not None:
+            meta_val = sensor_reading[meta_key]
+            if isinstance(meta_val, dict):
+                for uk, uv in meta_val.items():
+                    std_uk = FIELD_ALIAS_MAP.get(uk, uk)
+                    unit_entries.append((std_uk, uv))
+            elif isinstance(meta_val, str):
+                # Scalar unit tag (e.g., unit="Kelvin") checked against thermal/all accepted units
+                norm_u = meta_val.strip().lower()
+                if norm_u in {"kelvin", "k", "fahrenheit", "f", "°f", "degf"}:
+                    errors.append(f"Unsupported/unconverted temperature unit '{meta_val}' (expected °C / Celsius).")
+                else:
+                    all_valid_units = set().union(*ACCEPTED_UNITS.values())
+                    if norm_u not in all_valid_units:
+                        errors.append(f"Unsupported unit tag '{meta_val}'.")
+            else:
+                errors.append(f"Invalid metadata type for '{meta_key}': {type(meta_val).__name__}.")
+
+    for k, v in sensor_reading.items():
+        if isinstance(k, str) and k.lower().endswith("_unit") and v is not None:
+            raw_feat = k[:-5]
+            std_feat = FIELD_ALIAS_MAP.get(raw_feat, raw_feat)
+            if std_feat not in ACCEPTED_UNITS:
+                for req_f in REQUIRED_FEATURES:
+                    if req_f.lower() == raw_feat.lower():
+                        std_feat = req_f
+                        break
+            unit_entries.append((std_feat, v))
+
+    for feat_key, raw_unit in unit_entries:
+        if not isinstance(raw_unit, str) or not raw_unit.strip():
+            errors.append(f"Invalid unit specification for '{feat_key}': {raw_unit!r}.")
+            continue
+        norm_unit = raw_unit.strip().lower()
+        allowed = ACCEPTED_UNITS.get(feat_key)
+        if allowed is not None and norm_unit not in allowed:
+            errors.append(
+                f"Unit mismatch for '{feat_key}': got '{raw_unit}', expected one of {sorted(allowed)}."
+            )
+
+    # 3. Timestamp freshness validation (when timestamp metadata is provided)
+    raw_ts = sensor_reading.get("timestamp", sensor_reading.get("sample_timestamp"))
+    if raw_ts is not None:
+        sample_dt, ts_err = _parse_timestamp_utc(raw_ts)
+        if ts_err is not None or sample_dt is None:
+            errors.append(ts_err or "Invalid timestamp.")
+        else:
+            if sample_dt.year < MIN_VALID_YEAR:
+                errors.append(
+                    f"Stale pre-{MIN_VALID_YEAR} timestamp '{sample_dt.isoformat()}' rejected."
+                )
+            else:
+                ref_raw = reference_timestamp if reference_timestamp is not None else sensor_reading.get("reference_timestamp")
+                if ref_raw is not None:
+                    ref_dt, ref_err = _parse_timestamp_utc(ref_raw)
+                    if ref_err is not None or ref_dt is None:
+                        ref_dt = datetime.now(timezone.utc)
+                else:
+                    ref_dt = datetime.now(timezone.utc)
+
+                age_sec = (ref_dt - sample_dt).total_seconds()
+                if age_sec > MAX_TIMESTAMP_AGE_SECONDS:
+                    errors.append(
+                        f"Stale telemetry timestamp ({age_sec:.1f}s old > {MAX_TIMESTAMP_AGE_SECONDS:.0f}s limit)."
+                    )
+                elif age_sec < -MAX_FUTURE_SKEW_SECONDS:
+                    errors.append(
+                        f"Future-skewed telemetry timestamp ({-age_sec:.1f}s ahead > {MAX_FUTURE_SKEW_SECONDS:.0f}s limit)."
+                    )
+
+    return errors
+
+
 def predict_reading(
     sensor_reading: Dict[str, Any],
     check_drift: bool = False,
-    drift_detector: Optional[StreamingDriftDetector] = None
+    drift_detector: Optional[StreamingDriftDetector] = None,
+    reference_timestamp: Optional[Union[datetime, int, float, str]] = None,
 ) -> Dict[str, Any]:
     """
     Perform Random Forest inference ONLY when all 8 required features are present.
     If features are missing, gracefully report UNAVAILABLE without failing.
-    Optimized for sub-10ms edge latency using pre-allocated NumPy array inference.
+    Enforces physical plausibility bounds, engineering units, and timestamp freshness
+    before inference; returns SENSOR_FAULT with degraded=True on violations.
+    Optimized for sub-10ms edge latency and concurrent workers using single-threaded NumPy/Cython inference.
     """
     if not isinstance(sensor_reading, dict):
         raise ValueError("sensor_reading must be a dictionary")
@@ -240,20 +425,40 @@ def predict_reading(
             raise ValueError(f"Feature '{f}' contains non-finite value ({val}).")
         vals.append(val)
 
-    # Direct NumPy array shape (1, 8) avoiding single-row DataFrame construction overhead
-    row_arr = np.array([vals], dtype=np.float64)
+    # Pre-inference physical plausibility, unit, and timestamp freshness validation
+    validation_errors = _validate_telemetry_pre_inference(
+        sensor_reading, vals, reference_timestamp=reference_timestamp
+    )
+    if validation_errors:
+        return {
+            "status": "SENSOR_FAULT",
+            "ml_available": False,
+            "degraded": True,
+            "message": f"Telemetry failed pre-inference validation: {'; '.join(validation_errors)}",
+            "validation_errors": validation_errors,
+            "anomaly_probability": None,
+            "threshold": round(threshold, 4),
+            "model_version": model_version,
+            "regime_shift_detected": False,
+        }
+
+    # Direct float32 NumPy array shape (1, 8) avoiding float64->float32 copy and DataFrame overhead
+    row_arr32 = np.array([vals], dtype=np.float32)
 
     # Sub-10ms optimized Cython tree evaluation (bit-for-bit identical to model.predict_proba)
-    if _trees is not None:
-        row_arr32 = row_arr.astype(np.float32, copy=False)
-        tot = np.zeros(2, dtype=np.float64)
-        for t in _trees:
-            tot += t.predict(row_arr32)[0]
-        probabilities = tot / _n_trees
+    if _trees is not None and _tree_leaf_probs is not None:
+        tot0 = 0.0
+        tot1 = 0.0
+        for t, leaf_table in zip(_trees, _tree_leaf_probs):
+            nid = int(t.apply(row_arr32)[0])
+            row_p = leaf_table[nid]
+            tot0 += row_p[0]
+            tot1 += row_p[1]
+        probabilities = (tot0 / _n_trees, tot1 / _n_trees)
     else:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            probabilities = model.predict_proba(row_arr)[0]
+            probabilities = model.predict_proba(row_arr32)[0]
 
     anomaly_probability = float(probabilities[ANOMALY_INDEX])
     is_anomaly = anomaly_probability >= threshold
@@ -311,6 +516,8 @@ def predict_reading(
     return {
         "status": status_str,
         "ml_available": True,
+        "degraded": False,
+        "validation_errors": [],
         "message": "Inference completed successfully using 8-feature Random Forest",
         "anomaly_probability": round(anomaly_probability, 4),
         "threshold": round(threshold, 4),
