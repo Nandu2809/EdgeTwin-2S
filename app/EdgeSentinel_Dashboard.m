@@ -105,13 +105,13 @@ state.last_tel = struct();
 
 % --- TOP HEADER BAR ---
 hdr = uipanel(rootScroll, 'Position', [10 800 min(1420, figW - 20) 42], 'BackgroundColor', cCard, 'BorderType', 'line', 'HighlightColor', cBorder);
-lblTitleApp      = uilabel(hdr, 'Position', [14 7 440 28], 'Text', 'EDGESENTINEL  |  COMPRESSOR UNIT-01 SUPERVISORY HMI', 'FontSize', 13.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
-lblModeBadge     = uilabel(hdr, 'Position', [460 9 210 24], 'Text', 'MODE: SIMULATED TWIN', 'FontSize', 10.5, 'FontWeight', 'bold', 'FontColor', cSteel);
+lblTitleApp      = uilabel(hdr, 'Position', [14 7 440 28], 'Text', 'EdgeSentinel  /  Compressor 01', 'FontSize', 13.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
+lblModeBadge     = uilabel(hdr, 'Position', [460 9 210 24], 'Text', 'SIMULATION  /  PAUSED', 'FontSize', 10.5, 'FontWeight', 'bold', 'FontColor', cSteel);
 lblMachineHealth = uilabel(hdr, 'Position', [678 9 370 24], 'Text', '● STATUS: NOMINAL  |  ALL CHANNELS HEALTHY', 'FontSize', 12, 'FontWeight', 'bold', 'FontColor', cSage);
 lblClock         = uilabel(hdr, 'Position', [1060 9 180 24], 'Text', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')), 'FontSize', 11, 'FontColor', cTextMuted, 'HorizontalAlignment', 'right');
 
 % --- COLUMN 1: PROCESS STREAM & SCENARIO CONTROLS ---
-simPanel = uipanel(rootScroll, 'Title', 'Process Stream & Scenario Controls', 'Position', [10 354 310 496], ...
+simPanel = uipanel(rootScroll, 'Title', 'Simulation controls', 'Position', [10 354 310 496], ...
     'BackgroundColor', cCard, 'ForegroundColor', cTextMain, 'FontWeight', 'bold', 'Scrollable', 'off');
 
 % Quick Scenario Buttons
@@ -214,24 +214,28 @@ lblActState   = uilabel(actPanel, 'Position', [10 162 290 36], 'Text', 'Cmd [Sto
 tblCmd        = uitable(actPanel, 'Position', [10 10 290 146], 'ColumnName', {'CmdID','Action','Lifecycle'}, 'ColumnWidth', {65, 105, 115}, 'Data', cell(0, 3), 'FontSize', 10);
 
 % --- COLUMN 2: PROCESS SCHEMATIC & TELEMETRY ---
-twinPanel = uipanel(rootScroll, 'Title', '2-Stage Reciprocating Compressor Process Schematic', 'Position', [330 520 600 250], 'BackgroundColor', cCard, 'ForegroundColor', cTextMain, 'FontWeight', 'bold');
+twinPanel = uipanel(rootScroll, 'Title', 'Two-stage compressor', 'Position', [330 520 600 250], 'BackgroundColor', cCard, 'ForegroundColor', cTextMain, 'FontWeight', 'bold');
 axTwin = uiaxes(twinPanel, 'Position', [8 8 584 216], 'BackgroundColor', cBg, 'XColor', 'none', 'YColor', 'none');
 axis(axTwin, [0 100 0 44]); disableDefaultInteractivity(axTwin);
 
-kpiPanel = uipanel(rootScroll, 'Title', 'Live Telemetry (Temp | Speed | Pressure | Vibration | Current)', 'Position', [330 418 600 92], 'BackgroundColor', cCard, 'ForegroundColor', cTextMain, 'FontWeight', 'bold');
-lblTIC  = uilabel(kpiPanel, 'Position', [8 42 190 26], 'Text', '1. Temp (IC): -- °C', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
-lblRPM  = uilabel(kpiPanel, 'Position', [202 42 190 26], 'Text', '2. Speed: -- RPM', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
-lblPHP  = uilabel(kpiPanel, 'Position', [396 42 190 26], 'Text', '3. Press (HP): -- bar', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
-lblVIB  = uilabel(kpiPanel, 'Position', [8 10 190 26], 'Text', '4. Vib: -- mm/s', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMuted);
-lblCURR = uilabel(kpiPanel, 'Position', [202 10 190 26], 'Text', '5. Current: -- A', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMuted);
-lblPLP  = uilabel(kpiPanel, 'Position', [396 10 190 26], 'Text', 'LP Stage: -- bar', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMuted);
+kpiPanel = uipanel(rootScroll, 'Title', 'Sensor readings', 'Position', [330 418 600 92], 'BackgroundColor', cCard, 'ForegroundColor', cTextMain, 'FontWeight', 'bold');
+lblTIC  = uilabel(kpiPanel, 'Position', [8 42 190 26], 'Text', 'Intercooler: -- °C', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
+lblRPM  = uilabel(kpiPanel, 'Position', [202 42 190 26], 'Text', 'Speed: -- RPM', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
+lblPHP  = uilabel(kpiPanel, 'Position', [396 42 190 26], 'Text', 'HP: -- bar', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMain);
+lblVIB  = uilabel(kpiPanel, 'Position', [8 10 190 26], 'Text', 'Vibration: -- mm/s', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMuted);
+lblCURR = uilabel(kpiPanel, 'Position', [202 10 190 26], 'Text', 'Current: -- A', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMuted);
+lblPLP  = uilabel(kpiPanel, 'Position', [396 10 190 26], 'Text', 'LP: -- bar', 'FontSize', 11.5, 'FontWeight', 'bold', 'FontColor', cTextMuted);
 
 % Interactive Plot Inspection Banner
 pnlInspect = uipanel(rootScroll, 'Position', [330 384 600 24], ...
     'BackgroundColor', cSubCard, 'BorderType', 'line', 'HighlightColor', cBorder);
 lblPlotInspect = uilabel(pnlInspect, 'Position', [8 2 584 20], ...
-    'Text', '🔍 INTERACTIVE GRAPH: Click any sample point on either plot to inspect instant telemetry, anomaly flag & affected part.', ...
+    'Text', 'Select a plot sample to inspect its readings.', ...
     'FontSize', 10, 'FontWeight', 'bold', 'FontColor', cTextMuted);
+
+btnAlarmHistory = uibutton(pnlInspect, 'Text', 'Alarm history', ...
+    'Tooltip', 'Inspect alarm episodes in the retained trend window', ...
+    'Position', [480 1 108 22], 'ButtonPushedFcn', @showAlarmHistory);
 
 % Live dual-axis trend plots with abnormal highlight & click-to-inspect capability
 ax1 = uiaxes(rootScroll, 'Position', [330 10 295 366], 'BackgroundColor', cBg, 'XColor', cTextMuted, 'ButtonDownFcn', @onPlotClick);
@@ -240,14 +244,14 @@ ax2 = uiaxes(rootScroll, 'Position', [635 10 295 366], 'BackgroundColor', cBg, '
 title(ax2, 'Vib (L) & Current (R)', 'Color', cTextMain); grid(ax2, 'on');
 
 % --- COLUMN 3: DIAGNOSTICS, AFFECTED PART & IMPACT READOUT ---
-diagPanel = uipanel(rootScroll, 'Title', 'Machine Diagnostics, Subsystem Impact & Advisory', 'Position', [940 354 350 496], ...
+diagPanel = uipanel(rootScroll, 'Title', 'Equipment diagnostics', 'Position', [940 354 350 496], ...
     'BackgroundColor', cCard, 'ForegroundColor', cTextMain, 'FontWeight', 'bold', 'Scrollable', 'off');
 
 % Sub-Card 1: Machine Health & Metric Overview
 pnlStatusCard = uipanel(diagPanel, 'Position', [10 382 330 88], 'BackgroundColor', cSubCard, 'BorderType', 'line', 'HighlightColor', cBorder);
 lblStatusTitle = uilabel(pnlStatusCard, 'Position', [10 58 310 24], 'Text', '● STATUS: NOMINAL  |  ALL CHANNELS HEALTHY', 'FontSize', 12, 'FontWeight', 'bold', 'FontColor', cSage);
-lblMetricsSummary = uilabel(pnlStatusCard, 'Position', [10 32 310 22], 'Text', 'Anom Flag: 0 | Fault Code: 0 | ML Prob: 0.00 (Rule/Threshold)', 'FontSize', 10.5, 'FontColor', cTextMuted);
-lblRatioContext = uilabel(pnlStatusCard, 'Position', [10 8 310 20], 'Text', 'Stage Compression Ratio (P_hp / P_lp): 3.48  [Nominal >= 2.20]', 'FontSize', 10.5, 'FontColor', cTextMuted);
+lblMetricsSummary = uilabel(pnlStatusCard, 'Position', [10 32 310 22], 'Text', 'Awaiting first diagnostic sample', 'FontSize', 10.5, 'FontColor', cTextMuted);
+lblRatioContext = uilabel(pnlStatusCard, 'Position', [10 8 310 20], 'Text', 'Pressure ratio pending', 'FontSize', 10.5, 'FontColor', cTextMuted);
 
 % Sub-Card 2: Affected Machine Part / Subsystem
 pnlPartCard = uipanel(diagPanel, 'Position', [10 296 330 78], 'BackgroundColor', cSubCard, 'BorderType', 'line', 'HighlightColor', cBorder);
@@ -294,9 +298,6 @@ stepAndRender(false);
     function selectScenario(scenName)
         state.scenario = scenName;
         ddScenario.Value = scenName;
-        if strcmp(scenName, 'NORMAL')
-            state.history_anom = zeros(size(state.history_t));
-        end
         updateScenarioButtons(scenName);
         if strcmp(scenName, 'CUSTOM')
             lblCustomMode.Text = '● MODE: CUSTOM INJECTED READINGS';
@@ -332,7 +333,7 @@ stepAndRender(false);
     end
 
     function relayout(curW, curH)
-        usableW = max(860, curW - 32);
+        usableW = max(1140, curW - 32);
         contentH = max(840, curH);
 
         % Top Header Bar
@@ -448,7 +449,8 @@ stepAndRender(false);
         inspectH = 24;
         inspectY = kpiY - inspectH - 6;
         pnlInspect.Position = [col2X, inspectY, col2W, inspectH];
-        lblPlotInspect.Position = [8, 2, col2W - 16, 20];
+        lblPlotInspect.Position = [8, 2, col2W - 132, 20];
+        btnAlarmHistory.Position = [col2W - 116, 1, 108, 22];
 
         plotH = max(180, inspectY - 18);
         plotW = max(180, floor((col2W - 10) / 2));
@@ -577,10 +579,12 @@ stepAndRender(false);
     end
     function onStart(~, ~)
         state.running = true;
+        lblModeBadge.Text = 'SIMULATION  /  RUNNING';
         if strcmp(tmr.Running, 'off'), start(tmr); end
     end
     function onPause(~, ~)
         state.running = false;
+        lblModeBadge.Text = 'SIMULATION  /  PAUSED';
         if strcmp(tmr.Running, 'on'), stop(tmr); end
         lblClock.Text = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
     end
@@ -681,7 +685,6 @@ stepAndRender(false);
             case 'RESET'
                 state.act_cmd = [0 0 0 0 0]; state.act_fb = [0 0 0 0 0];
                 state.scenario = 'NORMAL'; ddScenario.Value = 'NORMAL';
-                state.history_anom = zeros(size(state.history_t));
                 state.inspect_t = NaN;
                 updateScenarioButtons('NORMAL');
         end
@@ -732,6 +735,41 @@ stepAndRender(false);
     end
 
     % --- INTERACTIVE PLOT CLICK HANDLER ---
+    function showAlarmHistory(~, ~)
+        % Snapshot the same samples shown in the trend plots.
+        times = state.history_t(:);
+        flagged = state.history_anom(:) > 0.5;
+        if isempty(times) || ~any(flagged)
+            uialert(fig, 'No flagged readings in the retained trend window.', ...
+                'Alarm history', 'Icon', 'info');
+            return;
+        end
+        first = find(flagged & [true; ~flagged(1:end-1)]);
+        last = find(flagged & [~flagged(2:end); true]);
+        rows = cell(numel(first), 5);
+        for n = 1:numel(first)
+            if last(n) == numel(times)
+                status = 'Active at snapshot';
+                until = times(end);
+            else
+                status = 'Cleared';
+                until = times(last(n) + 1);
+            end
+            if first(n) == 1
+                status = [status ' (start at window edge)'];
+            end
+            rows(n,:) = {times(first(n)), until, until - times(first(n)), ...
+                last(n) - first(n) + 1, status};
+        end
+        dlg = uifigure('Name', sprintf('Alarm history | %.2f to %.2f s', ...
+            times(1), times(end)), 'Position', [120 120 700 320]);
+        grid = uigridlayout(dlg, [1 1]);
+        uitable(grid, 'Data', flipud(rows), ...
+            'ColumnName', {'First seen (s)', 'Observed until (s)', ...
+            'Observed duration (s)', 'Flagged samples', 'Status'}, ...
+            'ColumnWidth', {95, 115, 125, 105, 'auto'});
+    end
+
     function onPlotClick(src, evt)
         if isempty(state.history_t), return; end
         clickT = NaN;
@@ -853,17 +891,18 @@ stepAndRender(false);
         lblStatusTitle.Text = healthSummary;
         lblStatusTitle.FontColor = healthColor;
         if isnan(mlProb)
-            lblMetricsSummary.Text = sprintf('Anom Flag: %d | Fault Code: %d | ML: UNAVAILABLE [Rule-Only Mode] (%s)', ...
-                double(anom), double(f_code), char(topFeat));
+            lblMetricsSummary.Text = sprintf('Rules only  |  Flag %d  |  Fault %d', ...
+                double(anom), double(f_code));
         else
-            lblMetricsSummary.Text = sprintf('Anom Flag: %d | Fault Code: %d | ML Prob: %.2f (%s)', ...
-                double(anom), double(f_code), mlProb, char(topFeat));
+            lblMetricsSummary.Text = sprintf('Flag %d  |  Fault %d  |  ML %.2f', ...
+                double(anom), double(f_code), mlProb);
         end
+        lblMetricsSummary.Tooltip = char(topFeat);
         if hp_ok
-            lblRatioContext.Text = sprintf('Stage Compression Ratio (P_hp / P_lp): %.2f  [Nominal >= 2.20]', ratioVal);
+            lblRatioContext.Text = sprintf('HP / LP ratio   %.2f   |   Minimum   %.2f', ratioVal, thresh.min_stage_ratio);
             lblRatioContext.FontColor = cTextMuted;
         else
-            lblRatioContext.Text = 'Stage Compression Ratio (P_hp / P_lp): CORRUPTED  [Sensor Fault]';
+            lblRatioContext.Text = 'HP / LP ratio unavailable: pressure sensor fault';
             lblRatioContext.FontColor = cCrimson;
         end
         lblAffectedPart.Text = char(partStr);
@@ -890,12 +929,12 @@ stepAndRender(false);
         lblPistonPos.Text = sprintf('LP: %+.1fmm | HP: %+.1fmm', tel.x_lp_mm, tel.x_hp_mm) + nl + sprintf('t = %.2f s', tel.t_s);
         nowStr = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
         lblClock.Text = nowStr;
-        lblTIC.Text  = sprintf('1. Temp (IC): %.1f °C', tel.t_ic_c);
-        lblRPM.Text  = sprintf('2. Speed: %.0f RPM', tel.rpm);
-        if hp_ok, lblPHP.Text = sprintf('3. Press (HP): %.2f bar', tel.p_hp_bar); else, lblPHP.Text = sprintf('3. Press (HP): BAD (%.1f)', tel.p_hp_bar); end
-        lblVIB.Text  = sprintf('4. Vib: %.2f mm/s', tel.vib_mm_s);
-        lblCURR.Text = sprintf('5. Current: %.2f A', tel.current_a);
-        lblPLP.Text  = sprintf('LP Stage: %.2f bar', tel.p_lp_bar);
+        lblTIC.Text  = sprintf('Intercooler: %.1f °C', tel.t_ic_c);
+        lblRPM.Text  = sprintf('Speed: %.0f RPM', tel.rpm);
+        if hp_ok, lblPHP.Text = sprintf('HP: %.2f bar', tel.p_hp_bar); else, lblPHP.Text = sprintf('HP: BAD (%.1f)', tel.p_hp_bar); end
+        lblVIB.Text  = sprintf('Vibration: %.2f mm/s', tel.vib_mm_s);
+        lblCURR.Text = sprintf('Current: %.2f A', tel.current_a);
+        lblPLP.Text  = sprintf('LP: %.2f bar', tel.p_lp_bar);
         renderCompressorVirtualization(axTwin, tel, state.act_fb, activeZones, nl);
 
         hpPlotVal = tel.p_hp_bar; if ~hp_ok, hpPlotVal = NaN; end

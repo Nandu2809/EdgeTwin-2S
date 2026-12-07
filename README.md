@@ -116,7 +116,7 @@ EdgeSentinel_Submission/
 ## Strict ML Scope Honesty & Contracts
 
 ### The 5-Sensor vs 8-Feature Contract
-The compressor digital twin generates a 5-sensor industrial observation vector:
+The compressor digital twin lists the following simulated telemetry channels:
 - `p_lp_bar`: Low-Pressure stage suction/discharge (bar)
 - `p_hp_bar`: High-Pressure cylinder discharge (bar)
 - `t_ic_c`: Intercooler heat exchanger temperature (°C)
@@ -161,7 +161,7 @@ python scripts/ml/train_and_evaluate_skab.py
 - **Validation Group**: other/9.csv and other/10.csv (2,471 raw samples; 2,450 isolated samples).
   * **21-Row Overlap Exclusion**: The last 21 observations of other/10.csv (2020-02-08 18:10:42 to 18:11:02) duplicate the beginning of held-out test file other/11.csv. These 21 duplicate rows are excluded from the isolated validation partition to enforce strictly zero leakage across all partition pairs (Train vs Val = 0, Train vs Test = 0, Val vs Test = 0).
 - **Held-Out Test Group**: other/11.csv, 12.csv, 13.csv, 14.csv (4,066 samples total, completely quarantined).
-- **Lineage Audit & Manifest**: Full provenance, dataset hashes, split definitions, random seed (42), decision threshold (tau = 0.33), and artifact SHA-256 are cryptographically tracked in [reports/training_manifest.json](file:///c:/EdgeTwin-2S/reports/training_manifest.json). Clean retraining runs deterministically without reusing stale model files when explicit retraining (--retrain) is invoked.
+- **Lineage Audit & Manifest**: Full provenance, dataset hashes, split definitions, random seed (42), decision threshold (tau = 0.33), and artifact SHA-256 are cryptographically tracked in [reports/training_manifest.json](reports/training_manifest.json). Clean retraining runs deterministically without reusing stale model files when explicit retraining (--retrain) is invoked.
 
 ### Complete Held-Out Test Table (`11.csv` through `14.csv`)
 
@@ -177,18 +177,18 @@ python scripts/ml/train_and_evaluate_skab.py
 
 ### Cross-Regime Evaluation & Honest Scope Disclosures
 
-To prevent overclaiming single-regime transfer on unseen factory dynamics, the model was evaluated across all SKAB operating regimes ([reports/cross_regime_evaluation.json](file:///c:/EdgeTwin-2S/reports/cross_regime_evaluation.json)):
+The saved [cross-regime report](reports/cross_regime_evaluation.json) contains the following reading-level results. Regenerate this table with `python scripts/analysis/compare_valve_regimes.py`.
 
-| Operating Regime | Description | Total Samples | Raw Unadapted FPR | Naive Mean-Shift | Fault-Preserving Adaptive Metric |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **other (Held-Out)** | Quarantined test split (11..14) | 4,066 | **0.91%** | 0.91% | High in-regime generalization ($F_1 = 96.68\%$, Recall: $95.33\%$, Acc: $97.86\%$). |
-| **anomaly-free** | Continuous nominal benchmark | 9,405 | **0.00%** | 0.00% | Exceptional specificity (=9,405$, =0$, Specificity: .0\%$). |
-| **valve1** | Hydraulic throttling regime 1 | 18,160 | **100.00%** | 0.00% (\text{-TP}$) | ** = 68.5\%$**, Recall: **.9\%$**, FPR: **.7\%$** (=5,420$). |
-| **valve2** | Hydraulic throttling regime 2 | 4,312 | **100.00%** | 0.00% (\text{-TP}$) | ** = 63.2\%$**, Recall: **.9\%$**, FPR: **.0\%$** (=984$). |
+| Regime | Method | False positives / normal | Detected / anomalous | F1 |
+|---|---|---:|---:|---:|
+| valve1 | Fixed | 0/11851 (0.0%) | 0/6309 (0.0%) | 0.0% |
+| valve1 | Mean shift | 0/11851 (0.0%) | 1838/6309 (29.1%) | 45.1% |
+| valve1 | Adaptive | 4108/11851 (34.7%) | 5421/6309 (85.9%) | 68.5% |
+| valve2 | Fixed | 0/2795 (0.0%) | 0/1517 (0.0%) | 0.0% |
+| valve2 | Mean shift | 0/2795 (0.0%) | 116/1517 (7.6%) | 14.2% |
+| valve2 | Adaptive | 616/2795 (22.0%) | 985/1517 (64.9%) | 63.2% |
 
-> [!WARNING]
-> **Engineering Scope Honesty: Cross-Regime Generalization Limits**
-> A model trained solely on nominal data from the other baseline regime flags unadapted valve throttling regimes (alve1, alve2) as continuous anomalies ( = 100\%$) because closed valves alter normal baseline pressure and flow distributions. Conversely, naive mean subtraction collapses anomaly signatures along with the setpoint, creating a \text{-TP} / 100\%\text{ FN}$ failure mode. Factory edge deployment requires **fault-preserving adaptive normalization** (combining rate-of-change / delta features with local variance-scaled thresholds) or multi-regime training rather than assuming single-regime zero-shot transfer.
+The fixed detector missed every anomalous reading in both valve runs. Adaptation recovered some sensitivity at the cost of frequent false positives. These counts describe individual readings. Estimating alarm episodes per hour or detection delay requires timestamped predictions and fault intervals. The valve runs have already informed development. Independent evaluation requires a fresh run and thresholds frozen before evaluation.
 
 ### Honest Disclosure of Distribution Shift
 - **Incipient Delay (File 12)**: Zero false alarms ($FPR = 0.00\%$), with 89.97% recall ($FN=31$) during subtle incipient onset before full mechanical degradation develops.
@@ -199,26 +199,26 @@ To prevent overclaiming single-regime transfer on unseen factory dynamics, the m
 ## Production Reliability, Co-Simulation & Prognostics Upgrades
 
 ### 1. Closed-Loop Python <-> MATLAB Co-Simulation Bridge
-- Implemented in [scripts/simulation/co_simulation_bridge.py](file:///c:/EdgeTwin-2S/scripts/simulation/co_simulation_bridge.py) with full test coverage in [tests/test_closed_loop_twin.py](file:///c:/EdgeTwin-2S/tests/test_closed_loop_twin.py).
+- Implemented in [scripts/simulation/co_simulation_bridge.py](scripts/simulation/co_simulation_bridge.py) with full test coverage in [tests/test_closed_loop_twin.py](tests/test_closed_loop_twin.py).
 - Closes the co-simulation loop: Twin Physics Step (step_compressor_twin.m) $\to$ ML Feature Contract (predict_reading) $\to$ Supervisory Diagnostics (diagnose_fault_and_actuate.m) $\to$ Filtered Actuator Feedback $\to$ Twin State Relaxation.
 - Operates via in-process bridge or local TCP JSON socket IPC server, complete with a continuous mathematical twin emulator for headless CI environments where MATLAB desktop is unavailable.
 
 ### 2. Crash-Safe SQLite WAL Event Store with Process-Kill Recovery Proof
-- Implemented in [scripts/ml/event_store.py](file:///c:/EdgeTwin-2S/scripts/ml/event_store.py) and verified in [tests/test_event_store_crash_recovery.py](file:///c:/EdgeTwin-2S/tests/test_event_store_crash_recovery.py).
+- Implemented in [scripts/ml/event_store.py](scripts/ml/event_store.py) and verified in [tests/test_event_store_crash_recovery.py](tests/test_event_store_crash_recovery.py).
 - Uses PRAGMA journal_mode = WAL; and explicit state machine: PENDING $\to$ IN_FLIGHT $\to$ ACKED.
 - Mid-flight crash resilience: Any event left in IN_FLIGHT state when an edge process is abruptly killed (SIGKILL / power outage) automatically recovers into PENDING retry queue upon restart, ensuring **zero lost events** and **zero duplicate deliveries**.
 
 ### 3. Per-Alert Sensor Attribution & NASA C-MAPSS RUL Prognostics
-- Fast per-alert sensor attribution in [scripts/ml/predict.py](file:///c:/EdgeTwin-2S/scripts/ml/predict.py): identifies top driving sensors, direction (HIGH/LOW), sigma-deviation, and attribution percentage share per anomaly alert.
-- Dedicated turbofan prognostic module in [scripts/ml/cmapss_rul.py](file:///c:/EdgeTwin-2S/scripts/ml/cmapss_rul.py) evaluated on NASA C-MAPSS FD001 ( = 18.37\text{ cycles}$), estimating Remaining Useful Life (RUL) and Health Index (.0 \to 1.0$) with explicit scope disclaimers distinguishing turbofan fleet prognostics from reciprocating compressor diagnostics.
+- Fast per-alert sensor attribution in [scripts/ml/predict.py](scripts/ml/predict.py): identifies top driving sensors, direction (HIGH/LOW), sigma-deviation, and attribution percentage share per anomaly alert.
+- Dedicated turbofan prognostic module in [scripts/ml/cmapss_rul.py](scripts/ml/cmapss_rul.py) evaluated on NASA C-MAPSS FD001 ( = 18.37\text{ cycles}$), estimating Remaining Useful Life (RUL) and Health Index (.0 \to 1.0$) with explicit scope disclaimers distinguishing turbofan fleet prognostics from reciprocating compressor diagnostics.
 
 ### 4. Streaming Drift Detection (REGIME_SHIFT_DETECTED)
 - Streaming window drift detector using Page-Hinkley and Population Stability Index (PSI).
 - Distinctly surfaces REGIME_SHIFT_DETECTED and operational recalibration advisories when sustained operational shifts occur without acute fault spikes.
 
 ### 5. Production Packaging & CI Automation
-- **Containerization**: [Dockerfile](file:///c:/EdgeTwin-2S/Dockerfile) providing automated containerized test execution with model pre-warming.
-- **Continuous Integration**: [.github/workflows/ci.yml](file:///c:/EdgeTwin-2S/.github/workflows/ci.yml) running repository hygiene checks, cross-regime evaluation, C-MAPSS RUL verification, and pytest suites.
+- **Containerization**: [Dockerfile](Dockerfile) providing automated containerized test execution with model pre-warming.
+- **Continuous Integration**: [.github/workflows/ci.yml](.github/workflows/ci.yml) running repository hygiene checks, cross-regime evaluation, C-MAPSS RUL verification, and pytest suites.
 
 ---
 
@@ -236,7 +236,7 @@ Timed benchmark measuring 500 consecutive calls to `predict_reading()` on valid 
 | **Max Latency** | **55.32** | - | ms | Worst-case single-call execution time |
 | **Mean Latency** | **2.84** | < 20.0 | ms | Arithmetic mean execution time |
 
-Full raw data recorded in [reports/latency_benchmark.json](file:///c:/EdgeTwin-2S/reports/latency_benchmark.json).
+Full raw data recorded in [reports/latency_benchmark.json](reports/latency_benchmark.json).
 
 ---
 
@@ -249,7 +249,7 @@ Replay script: `python scripts/ml/run_offline_edge_demo.py` verifies 3 distinct 
 2. **Phase B (Simulated WAN Outage)**: Simulated carrier drop. 30 telemetry frames and alert events are automatically spooled to local persistent disk (`reports/offline_demo_store.csv`). Deliberately injected duplicate event IDs (5 attempts) are idempotently rejected (`0 duplicates`), while out-of-order frames are strictly sorted by event timestamp.
 3. **Phase C (WAN Reconnect & Reconciliation)**: Connectivity restored. The local queue seamlessly drains all 30 spooled events in strict chronological sequence into the remote broker (50 total unique events delivered, 0 dropped, 0 duplicate alerts).
 
-Full execution trace recorded in [reports/offline_outage_resilience_report.json](file:///c:/EdgeTwin-2S/reports/offline_outage_resilience_report.json).
+Full execution trace recorded in [reports/offline_outage_resilience_report.json](reports/offline_outage_resilience_report.json).
 
 ---
 
@@ -268,7 +268,7 @@ python tests/test_panel_matrix.py
 - Gate D: Deduplication, event-time ordering, and store-and-forward buffer (`scripts/ml/event_store.py`).
 - Gate E: 500-call sub-10ms latency percentiles verification (median < 20 ms).
 - Gate F: 3-phase offline WAN outage demonstration and store-and-forward proof.
-- Output saved to [reports/test_suite_report.json](file:///c:/EdgeTwin-2S/reports/test_suite_report.json).
+- Output saved to [reports/test_suite_report.json](reports/test_suite_report.json).
 
 ### 2. Comprehensive 10-Point Accuracy & Calibration Audit (`tests/test_accuracy_audit.py`)
 ```bash
@@ -278,7 +278,7 @@ python tests/test_accuracy_audit.py
 - Asserts strict 8-feature contract and zero feature fabrication.
 - Confirms zero data leakage across train (1..8), val (9..10), and held-out test (11..14).
 - Validates monotonicity and calibration sweep across thresholds [0.20, 0.60].
-- Output saved to [reports/accuracy_audit_report.json](file:///c:/EdgeTwin-2S/reports/accuracy_audit_report.json) and [reports/accuracy_audit_report.txt](file:///c:/EdgeTwin-2S/reports/accuracy_audit_report.txt).
+- Output saved to [reports/accuracy_audit_report.json](reports/accuracy_audit_report.json) and [reports/accuracy_audit_report.txt](reports/accuracy_audit_report.txt).
 
 ### 3. Offline Store-and-Forward Edge Demonstration (`scripts/ml/run_offline_edge_demo.py`)
 ```bash
@@ -309,7 +309,7 @@ Verification phases covered:
 8. Arbitrary custom sensor injection and compound multi-fault diagnostics.
 9. Extreme custom temperature classification: asserts that 2000°C thermal runaway is correctly classified as `HIGH TEMP (IC)` (fault code 1), commands `COOLING_FAN`, and is never misclassified as a sensor fault.
 
-Report saved to [reports/matlab_verify_report.txt](file:///c:/EdgeTwin-2S/reports/matlab_verify_report.txt).
+Report saved to [reports/matlab_verify_report.txt](reports/matlab_verify_report.txt).
 
 ### 6. Interactive SCADA-HMI Dashboard (`app/EdgeSentinel_Dashboard.m`)
 Launch MATLAB and run:
@@ -336,4 +336,4 @@ Key operator visualization features:
 - **Potential Machine Impact Readout**: Explains plain-language operational consequences if the condition persists (e.g., oil breakdown and thermal valve fatigue, excessive mechanical cycle pressure stress, bearing spallation, gas recirculation/flow loss, or corrupted closed-loop telemetry).
 - **Clarified Stage Compression Ratio Readout**: Explicitly labeled `Stage Compression Ratio (P_hp / P_lp)` with nominal reference `[Nominal >= 2.20]` (or `CORRUPTED [Sensor Fault]`) to provide immediate context during live evaluations.
 - **Explicit Advisory Notice Banner**: Prominently displays safety disclaimer noting that recommendations are simulated supervisory digital-twin heuristics and independent hardwired SIL-3 emergency stops operate autonomously in real plants.
-- **Persistent Event Store**: Every operational event is automatically logged to [reports/persistent_event_store.csv](file:///c:/EdgeTwin-2S/reports/persistent_event_store.csv) with unique `event_id`, `model_version`, and `ack_status`, ensuring history survives session restarts.
+- **Persistent Event Store**: Every operational event is automatically logged to [reports/persistent_event_store.csv](reports/persistent_event_store.csv) with unique `event_id`, `model_version`, and `ack_status`, ensuring history survives session restarts.
