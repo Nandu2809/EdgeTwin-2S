@@ -230,8 +230,12 @@ lblPLP  = uilabel(kpiPanel, 'Position', [396 10 190 26], 'Text', 'LP: -- bar', '
 pnlInspect = uipanel(rootScroll, 'Position', [330 384 600 24], ...
     'BackgroundColor', cSubCard, 'BorderType', 'line', 'HighlightColor', cBorder);
 lblPlotInspect = uilabel(pnlInspect, 'Position', [8 2 584 20], ...
-    'Text', '🔍 INTERACTIVE GRAPH: Click any sample point on either plot to inspect instant telemetry, anomaly flag & affected part.', ...
+    'Text', 'Select a plot sample to inspect its readings.', ...
     'FontSize', 10, 'FontWeight', 'bold', 'FontColor', cTextMuted);
+
+btnAlarmHistory = uibutton(pnlInspect, 'Text', 'Alarm history', ...
+    'Tooltip', 'Inspect alarm episodes in the retained trend window', ...
+    'Position', [480 1 108 22], 'ButtonPushedFcn', @showAlarmHistory);
 
 % Live dual-axis trend plots with abnormal highlight & click-to-inspect capability
 ax1 = uiaxes(rootScroll, 'Position', [330 10 295 366], 'BackgroundColor', cBg, 'XColor', cTextMuted, 'ButtonDownFcn', @onPlotClick);
@@ -294,9 +298,6 @@ stepAndRender(false);
     function selectScenario(scenName)
         state.scenario = scenName;
         ddScenario.Value = scenName;
-        if strcmp(scenName, 'NORMAL')
-            state.history_anom = zeros(size(state.history_t));
-        end
         updateScenarioButtons(scenName);
         if strcmp(scenName, 'CUSTOM')
             lblCustomMode.Text = '● MODE: CUSTOM INJECTED READINGS';
@@ -448,7 +449,8 @@ stepAndRender(false);
         inspectH = 24;
         inspectY = kpiY - inspectH - 6;
         pnlInspect.Position = [col2X, inspectY, col2W, inspectH];
-        lblPlotInspect.Position = [8, 2, col2W - 16, 20];
+        lblPlotInspect.Position = [8, 2, col2W - 132, 20];
+        btnAlarmHistory.Position = [col2W - 116, 1, 108, 22];
 
         plotH = max(180, inspectY - 18);
         plotW = max(180, floor((col2W - 10) / 2));
@@ -683,7 +685,6 @@ stepAndRender(false);
             case 'RESET'
                 state.act_cmd = [0 0 0 0 0]; state.act_fb = [0 0 0 0 0];
                 state.scenario = 'NORMAL'; ddScenario.Value = 'NORMAL';
-                state.history_anom = zeros(size(state.history_t));
                 state.inspect_t = NaN;
                 updateScenarioButtons('NORMAL');
         end
@@ -734,6 +735,41 @@ stepAndRender(false);
     end
 
     % --- INTERACTIVE PLOT CLICK HANDLER ---
+    function showAlarmHistory(~, ~)
+        % Snapshot the same samples shown in the trend plots.
+        times = state.history_t(:);
+        flagged = state.history_anom(:) > 0.5;
+        if isempty(times) || ~any(flagged)
+            uialert(fig, 'No flagged readings in the retained trend window.', ...
+                'Alarm history', 'Icon', 'info');
+            return;
+        end
+        first = find(flagged & [true; ~flagged(1:end-1)]);
+        last = find(flagged & [~flagged(2:end); true]);
+        rows = cell(numel(first), 5);
+        for n = 1:numel(first)
+            if last(n) == numel(times)
+                status = 'Active at snapshot';
+                until = times(end);
+            else
+                status = 'Cleared';
+                until = times(last(n) + 1);
+            end
+            if first(n) == 1
+                status = [status ' (start at window edge)'];
+            end
+            rows(n,:) = {times(first(n)), until, until - times(first(n)), ...
+                last(n) - first(n) + 1, status};
+        end
+        dlg = uifigure('Name', sprintf('Alarm history | %.2f to %.2f s', ...
+            times(1), times(end)), 'Position', [120 120 700 320]);
+        grid = uigridlayout(dlg, [1 1]);
+        uitable(grid, 'Data', flipud(rows), ...
+            'ColumnName', {'First seen (s)', 'Observed until (s)', ...
+            'Observed duration (s)', 'Flagged samples', 'Status'}, ...
+            'ColumnWidth', {95, 115, 125, 105, 'auto'});
+    end
+
     function onPlotClick(src, evt)
         if isempty(state.history_t), return; end
         clickT = NaN;
