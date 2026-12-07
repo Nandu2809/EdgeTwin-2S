@@ -1,5 +1,5 @@
 # Multi-stage production container for EdgeTwin-2S
-FROM python:3.11-slim as base
+FROM python:3.12-slim as base
 
 # Prevent Python from writing .pyc files and enable unbuffered logging
 ENV PYTHONDONTWRITEBYTECODE=1 \
