@@ -2,7 +2,7 @@
 Crash-Safe SQLite WAL Local Event Store & Store-and-Forward Buffer for Factory Edge Diagnostics.
 
 Fulfills Problem Statement 5 Section 11.1 Matrix and Production Reliability Standards:
-1. SQLite WAL Mode: Uses PRAGMA journal_mode=WAL and PRAGMA synchronous=NORMAL for concurrent,
+1. SQLite WAL Mode: Uses PRAGMA journal_mode=WAL and configurable FULL/NORMAL synchronization for concurrent,
    atomic, crash-proof disk persistence.
 2. Explicit State Transitions: PENDING -> IN_FLIGHT -> ACKED.
 3. Event Deduplication: Rejects duplicate event_ids idempotently via PRIMARY KEY constraints.
@@ -10,13 +10,15 @@ Fulfills Problem Statement 5 Section 11.1 Matrix and Production Reliability Stan
 5. Store-and-Forward Outage Resilience: Buffers events locally during simulated or physical WAN/broker outages.
 6. Process-Kill / Crash-Safe Recovery: Any IN_FLIGHT or PENDING unacknowledged event left behind when a
    process is abruptly killed (SIGKILL / power loss) recovers automatically into the pending retry queue
-   on restart with ZERO stranded alerts, ZERO duplicate sink deliveries, and preserved acknowledgements.
+   on restart with preserved acknowledgements. The receiver deduplicates retries by event_id.
 7. Backward-Compatible Audit Sync: Simultaneously writes CSV audit records when a CSV path is configured.
 """
 
 from pathlib import Path
 import csv
 import json
+import os
+import psutil
 import sqlite3
 import time
 from datetime import datetime
@@ -65,12 +67,16 @@ def parse_timestamp_sort_key(ts: Any) -> float:
 class EventStore:
     """Crash-safe idempotent event buffer with SQLite WAL mode, state machine, and crash recovery."""
 
-    def __init__(self, persistence_file: Optional[Path] = None):
+    def __init__(self, persistence_file: Optional[Path] = None, *, synchronous="FULL", max_pending=10000):
         """
         Initialize EventStore.
         If persistence_file ends with .db or .sqlite, it is used directly as the SQLite store.
         If persistence_file ends with .csv, a paired .sqlite file is used alongside it and CSV is kept in sync.
         """
+        if synchronous not in {"FULL", "NORMAL"} or max_pending < 1:
+            raise ValueError("Invalid durability or queue capacity")
+        self.synchronous = synchronous
+        self.max_pending = max_pending
         raw_path = Path(persistence_file) if persistence_file else DEFAULT_PERSISTENCE_CSV
 
         if raw_path.suffix.lower() in [".db", ".sqlite", ".sqlite3"]:
@@ -86,11 +92,6 @@ class EventStore:
 
         self.persistence_file = self.persistence_csv or self.db_path
 
-        self._seen_event_ids: Set[str] = set()
-        self._acknowledged_ids: Set[str] = set()
-        self._buffer: List[Dict[str, Any]] = []
-        self._forwarded_log: List[Dict[str, Any]] = []
-
         # Initialize SQLite WAL database and run crash-recovery reconciliation
         self._init_sqlite_db()
         self._recover_and_load_state()
@@ -100,7 +101,7 @@ class EventStore:
         conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute(f"PRAGMA synchronous = {self.synchronous}")
         return conn
 
     def _init_sqlite_db(self) -> None:
@@ -126,41 +127,27 @@ class EventStore:
                     updated_at REAL NOT NULL
                 );
             """)
+            conn.execute("BEGIN IMMEDIATE")
+            if "owner_pid" not in {row["name"] for row in conn.execute("PRAGMA table_info(events)")}:
+                conn.execute("ALTER TABLE events ADD COLUMN owner_pid INTEGER")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_events_state ON events(state);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_events_sort_key ON events(timestamp_sort_key);")
             conn.commit()
 
     def _recover_and_load_state(self) -> None:
         """
-        Crash-Safe Outage & Restart Recovery:
-        1. Atomic recovery: Any event left in 'IN_FLIGHT' state (due to abrupt process termination/SIGKILL)
-           is automatically reset to 'PENDING'.
-        2. All 'PENDING' events are loaded into the in-memory buffer in chronological sort-key order.
-        3. All 'ACKED' event_ids are tracked in self._acknowledged_ids so retries are rejected idempotently.
+        Requeue abandoned claims while preserving claims owned by live processes.
         """
         now = time.time()
         with self._get_connection() as conn:
             # 1. Recover interrupted in-flight deliveries from prior crash/kill
-            cursor = conn.execute(
-                "UPDATE events SET state = 'PENDING', updated_at = ? WHERE state = 'IN_FLIGHT'",
-                (now,)
-            )
-            recovered_inflight = cursor.rowcount
-            if recovered_inflight > 0:
-                logger.info("Process crash recovery: reset %d IN_FLIGHT events to PENDING", recovered_inflight)
-
-            # 2. Load all ACKED events into memory
-            acked_rows = conn.execute("SELECT event_id, payload_json FROM events WHERE state = 'ACKED' ORDER BY timestamp_sort_key ASC").fetchall()
-            self._acknowledged_ids = {row["event_id"] for row in acked_rows}
-            self._forwarded_log = [json.loads(row["payload_json"]) for row in acked_rows]
-
-            # 3. Load all PENDING events into buffer in event-time order
-            pending_rows = conn.execute("SELECT payload_json FROM events WHERE state = 'PENDING' ORDER BY timestamp_sort_key ASC").fetchall()
-            self._buffer = [json.loads(row["payload_json"]) for row in pending_rows]
-
-            # 4. Seen event IDs is the union of all IDs in store
-            all_rows = conn.execute("SELECT event_id FROM events").fetchall()
-            self._seen_event_ids = {row["event_id"] for row in all_rows}
+            conn.execute("BEGIN IMMEDIATE")
+            for row in conn.execute("SELECT DISTINCT owner_pid FROM events WHERE state='IN_FLIGHT'").fetchall():
+                pid = row["owner_pid"]
+                if pid and psutil.pid_exists(pid):
+                    continue
+                conn.execute("UPDATE events SET state='PENDING', owner_pid=NULL, updated_at=? "
+                             "WHERE state='IN_FLIGHT' AND owner_pid IS ?", (now, pid))
 
             conn.commit()
 
@@ -216,10 +203,6 @@ class EventStore:
         if not event_id:
             raise ValueError("Event must include a non-empty 'event_id'.")
 
-        # Fast in-memory deduplication check
-        if event_id in self._seen_event_ids:
-            return False
-
         ts_sort_key = parse_timestamp_sort_key(event.get("timestamp"))
         event_entry = dict(event)
         event_entry["event_id"] = event_id
@@ -231,6 +214,11 @@ class EventStore:
 
         try:
             with self._get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("SELECT 1 FROM events WHERE event_id=?", (event_id,)).fetchone():
+                    return False
+                if conn.execute("SELECT count(*) FROM events WHERE state!='ACKED'").fetchone()[0] >= self.max_pending:
+                    raise BufferError("Queue capacity reached; retry after flush")
                 conn.execute("""
                     INSERT INTO events (
                         event_id, timestamp, timestamp_sort_key, scenario, model_version,
@@ -257,12 +245,7 @@ class EventStore:
                 conn.commit()
         except sqlite3.IntegrityError:
             # Duplicate event_id detected by primary key constraint
-            self._seen_event_ids.add(event_id)
             return False
-
-        self._seen_event_ids.add(event_id)
-        self._buffer.append(event_entry)
-        self._buffer.sort(key=lambda x: x["_sort_key"])
 
         # Also append to CSV if CSV persistence is configured
         if self.persistence_csv:
@@ -312,7 +295,7 @@ class EventStore:
             return {
                 "status": "BUFFERED_OUTAGE",
                 "message": "WAN/broker outage simulated. Events retained in local buffer.",
-                "buffered_count": len(self._buffer),
+                "buffered_count": len(self.get_buffered_events()),
                 "forwarded_count": 0
             }
 
@@ -320,21 +303,23 @@ class EventStore:
             sink_fn = lambda evt: True
 
         successfully_forwarded: List[Dict[str, Any]] = []
-        unacknowledged: List[Dict[str, Any]] = []
         delivered_ids: Set[str] = set()
 
         with self._get_connection() as conn:
-            for evt in list(self._buffer):
+            for evt in self.get_buffered_events():
                 eid = evt.get("event_id")
                 now = time.time()
 
                 # Transition state PENDING -> IN_FLIGHT
-                conn.execute(
-                    "UPDATE events SET state = 'IN_FLIGHT', updated_at = ? WHERE event_id = ? AND state = 'PENDING'",
-                    (now, eid)
-                )
+                claimed = conn.execute(
+                    "UPDATE events SET state='IN_FLIGHT', owner_pid=?, updated_at=? "
+                    "WHERE event_id=? AND state='PENDING' RETURNING event_id",
+                    (os.getpid(), now, eid)
+                ).fetchone()
                 conn.commit()
 
+                if claimed is None:
+                    continue
                 delivered = False
                 try:
                     delivered = sink_fn(evt)
@@ -353,9 +338,7 @@ class EventStore:
                     conn.commit()
 
                     successfully_forwarded.append(evt)
-                    self._forwarded_log.append(evt)
                     if eid:
-                        self._acknowledged_ids.add(eid)
                         delivered_ids.add(eid)
                 else:
                     # Revert IN_FLIGHT -> PENDING for retry
@@ -364,10 +347,6 @@ class EventStore:
                         (time.time(), eid)
                     )
                     conn.commit()
-                    unacknowledged.append(evt)
-
-        # Update in-memory buffer
-        self._buffer = unacknowledged
 
         # Update persistent CSV if enabled
         if delivered_ids and self.persistence_csv and self.persistence_csv.exists():
@@ -377,7 +356,7 @@ class EventStore:
             "status": "RECONCILED",
             "message": f"Flushed and reconciled {len(successfully_forwarded)} events.",
             "forwarded_count": len(successfully_forwarded),
-            "remaining_buffer": len(self._buffer)
+            "remaining_buffer": len(self.get_buffered_events())
         }
 
     def _update_persistent_csv_acks(self, acked_ids: Set[str]) -> None:
@@ -417,15 +396,19 @@ class EventStore:
 
     def get_buffered_events(self) -> List[Dict[str, Any]]:
         """Return shallow copy of events currently awaiting forward."""
-        return list(self._buffer)
+        with self._get_connection() as conn:
+            return [json.loads(row[0]) for row in conn.execute(
+                "SELECT payload_json FROM events WHERE state='PENDING' ORDER BY timestamp_sort_key,event_id")]
 
     def get_forwarded_events(self) -> List[Dict[str, Any]]:
         """Return shallow copy of successfully forwarded events."""
-        return list(self._forwarded_log)
+        with self._get_connection() as conn:
+            return [dict(json.loads(row[0]), ack_status="ACK") for row in conn.execute(
+                "SELECT payload_json FROM events WHERE state='ACKED' ORDER BY updated_at,event_id")]
 
     def is_acknowledged(self, event_id: str) -> bool:
         """Return True if the event has been successfully forwarded and acknowledged."""
-        return str(event_id).strip() in self._acknowledged_ids
+        return self.get_event_state(event_id) == "ACKED"
 
     def get_event_state(self, event_id: str) -> Optional[str]:
         """Query direct SQLite event state ('PENDING', 'IN_FLIGHT', or 'ACKED')."""
@@ -435,10 +418,6 @@ class EventStore:
 
     def clear(self) -> None:
         """Clear database table and in-memory state (useful for test isolation)."""
-        self._seen_event_ids.clear()
-        self._acknowledged_ids.clear()
-        self._buffer.clear()
-        self._forwarded_log.clear()
         with self._get_connection() as conn:
             conn.execute("DELETE FROM events")
             conn.commit()

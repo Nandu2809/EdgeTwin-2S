@@ -161,40 +161,37 @@ python scripts/ml/train_and_evaluate_skab.py
 - **Validation Group**: other/9.csv and other/10.csv (2,471 raw samples; 2,450 isolated samples).
   * **21-Row Overlap Exclusion**: The last 21 observations of other/10.csv (2020-02-08 18:10:42 to 18:11:02) duplicate the beginning of held-out test file other/11.csv. These 21 duplicate rows are excluded from the isolated validation partition to enforce strictly zero leakage across all partition pairs (Train vs Val = 0, Train vs Test = 0, Val vs Test = 0).
 - **Held-Out Test Group**: other/11.csv, 12.csv, 13.csv, 14.csv (4,066 samples total, completely quarantined).
-- **Lineage Audit & Manifest**: Full provenance, dataset hashes, split definitions, random seed (42), decision threshold (tau = 0.33), and artifact SHA-256 are cryptographically tracked in [reports/training_manifest.json](reports/training_manifest.json). Clean retraining runs deterministically without reusing stale model files when explicit retraining (--retrain) is invoked.
+The frozen threshold is **0.26**. Three of the 1,463 nominal validation samples triggered an alarm (0.2051% FPR). Model SHA-256 is `a6deb3009a65e3a46c3a7c660ea1fe9f9b3342daa6bb40272cdeecbef41d6fc4`.
 
-### Complete Held-Out Test Table (`11.csv` through `14.csv`)
+| Recording | Scored rows | Accuracy | Precision | Recall | F1 | FPR |
+|---|---:|---:|---:|---:|---:|---:|
+| other_11 | 1190 | 80.34% | 67.30% | 93.57% | 78.29% | 27.74% |
+| other_12 | 1048 | 33.40% | 29.59% | 91.26% | 44.69% | 90.80% |
+| other_13 | 923 | 55.47% | 37.01% | 78.49% | 50.30% | 53.80% |
+| other_14 | 905 | 44.42% | 37.20% | 96.69% | 53.73% | 81.76% |
+| Aggregate | 4066 | 54.60% | 41.13% | 90.73% | 56.61% | 62.91% |
 
-| File Name | Test Samples ($N$) | Anomaly % | Accuracy | Precision | Recall | F1-Score | FPR | TP | TN | FP | FN |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `other/11.csv` | 1,190 | 37.9% | 99.41% | 100.00% | 98.45% | **99.22%** | 0.00% | 444 | 739 | 0 | 7 |
-| `other/12.csv` | 1,048 | 29.5% | 97.04% | 100.00% | 89.97% | **94.72%** | 0.00% | 278 | 739 | 0 | 31 |
-| `other/13.csv` | 923 | 28.7% | 97.07% | 95.42% | 94.34% | **94.88%** | **1.82%** | 250 | 646 | 12 | 15 |
-| `other/14.csv` | 905 | 33.4% | 97.57% | 95.75% | 97.02% | **96.38%** | 2.16% | 293 | 590 | 13 | 9 |
-| **AGGREGATE** | **4,066** | **32.6%** | **97.86%** | **98.06%** | **95.33%** | **96.68%** | **0.91%** | **1,265** | **2,714** | **25** | **62** |
+The clean model generated 1,723 false positives on 2,739 nominal held-out rows. The validation bound did not transfer to these recordings.
 
-*(Calibrated decision threshold $\tau = 0.33$ selected on isolated validation files `9.csv`–`10.csv`, achieving aggregate Recall of **95.33%**, F1-Score of **96.68%**, and Accuracy of **97.86% (~98%)** with a low false alarm rate of **0.91%** on completely held-out test data).*
+### Cross-regime replay
 
-### Cross-Regime Evaluation & Honest Scope Disclosures
+Each valve recording starts with 200 unscored commissioning samples. The detector standardizes against that recording's median and robust scale, smooths the sensor shifts with an EWMA, and requires three consecutive excursions. The raw, centered, and adaptive methods share the same scored suffix.
 
-The saved [cross-regime report](reports/cross_regime_evaluation.json) contains the following reading-level results. Regenerate this table with `python scripts/analysis/compare_valve_regimes.py`.
+| Regime | Scored rows | Adaptive FPR | Adaptive recall |
+|---|---:|---:|---:|
+| valve1 | 14960 | 1.19% | 59.96% |
+| valve2 | 3512 | 0.00% | 52.01% |
 
-| Regime | Method | False positives / normal | Detected / anomalous | F1 |
-|---|---|---:|---:|---:|
-| valve1 | Fixed | 0/11851 (0.0%) | 0/6309 (0.0%) | 0.0% |
-| valve1 | Mean shift | 0/11851 (0.0%) | 1838/6309 (29.1%) | 45.1% |
-| valve1 | Adaptive | 4108/11851 (34.7%) | 5421/6309 (85.9%) | 68.5% |
-| valve2 | Fixed | 0/2795 (0.0%) | 0/1517 (0.0%) | 0.0% |
-| valve2 | Mean shift | 0/2795 (0.0%) | 116/1517 (7.6%) | 14.2% |
-| valve2 | Adaptive | 616/2795 (22.0%) | 985/1517 (64.9%) | 63.2% |
+These figures describe development replays. Independent valve recordings are needed to validate recall and false alarms prospectively.
 
-The fixed detector missed every anomalous reading in both valve runs. Adaptation recovered some sensitivity at the cost of frequent false positives. These counts describe individual readings. Estimating alarm episodes per hour or detection delay requires timestamped predictions and fault intervals. The valve runs have already informed development. Independent evaluation requires a fresh run and thresholds frozen before evaluation.
+### Local edge service
 
-### Honest Disclosure of Distribution Shift
-- **Incipient Delay (File 12)**: Zero false alarms ($FPR = 0.00\%$), with 89.97% recall ($FN=31$) during subtle incipient onset before full mechanical degradation develops.
-- **Hydraulic Turbulence (File 13)**: Causal startup state gating suppresses pre-startup idle flow surges, reducing FPR to 1.82% ($FP=12$) while maintaining 94.34% recall ($F_1 = 94.88\%$). **All metrics are reported transparently without artificial smoothing or data leakage.**
+Run `uvicorn scripts.edge_service:create_app --factory --host 127.0.0.1` with one worker per service instance. The interactive request schemas are at `/docs`.
 
----
+- `GET /health` returns the artifact digest, uptime, TTL and count of current asset states.
+- `POST /predict` accepts a timestamped eight-channel reading with units and an asset sequence. Channel units in model order are `rms, rms, A, bar, C, C, V, kg/h`. A sequence must increase by one within a live session. A restart or 60 seconds of inactivity begins a new session.
+- `POST /events/flush` accepts an array of events. An empty array retries the queue. Configure the SQLite file with `EDGE_DB` and the loopback JSON-lines broker port with `EDGE_BROKER_PORT`. The receiver must persistently deduplicate by `event_id` and reply with `{"ack":"<event_id>"}` after durable acceptance. A lost acknowledgement can cause redelivery.
+- The SQLite queue defaults to FULL synchronization and rejects new events at capacity. Retry those events after a drain. The predictor keeps a 50-pressure-sample history per active asset.
 
 ## Production Reliability, Co-Simulation & Prognostics Upgrades
 
@@ -213,7 +210,7 @@ The fixed detector missed every anomalous reading in both valve runs. Adaptation
 - Dedicated turbofan prognostic module in [scripts/ml/cmapss_rul.py](scripts/ml/cmapss_rul.py) evaluated on NASA C-MAPSS FD001 ( = 18.37\text{ cycles}$), estimating Remaining Useful Life (RUL) and Health Index (.0 \to 1.0$) with explicit scope disclaimers distinguishing turbofan fleet prognostics from reciprocating compressor diagnostics.
 
 ### 4. Streaming Drift Detection (REGIME_SHIFT_DETECTED)
-- Streaming window drift detector using Page-Hinkley and Population Stability Index (PSI).
+- Weighted Page-Hinkley Change-Point Detector on a weighted combination of mean and maximum standardized sensor shifts. Its cumulative excursion is returned as `page_hinkley_score`.
 - Distinctly surfaces REGIME_SHIFT_DETECTED and operational recalibration advisories when sustained operational shifts occur without acute fault spikes.
 
 ### 5. Production Packaging & CI Automation
@@ -230,11 +227,11 @@ Timed benchmark measuring 500 consecutive calls to `predict_reading()` on valid 
 
 | Metric | Measured Value | SLA Target | Unit | Definition |
 | :--- | :---: | :---: | :---: | :--- |
-| **Median Latency** | **2.60** | < 20.0 | ms | 50th percentile execution time (**sub-10ms achieved**) |
-| **P95 Latency** | **4.83** | < 50.0 | ms | 95th percentile execution time |
-| **P99 Latency** | **6.84** | < 100.0 | ms | 99th percentile tail execution time |
-| **Max Latency** | **55.32** | - | ms | Worst-case single-call execution time |
-| **Mean Latency** | **2.84** | < 20.0 | ms | Arithmetic mean execution time |
+| **Median Latency** | **0.789** | < 20.0 | ms | 50th percentile execution time (**sub-10ms achieved**) |
+| **P95 Latency** | **1.345** | < 50.0 | ms | 95th percentile execution time |
+| **P99 Latency** | **2.361** | < 100.0 | ms | 99th percentile tail execution time |
+| **Max Latency** | **3.961** | - | ms | Worst-case single-call execution time |
+| **Mean Latency** | **0.866** | < 20.0 | ms | Arithmetic mean execution time |
 
 Full raw data recorded in [reports/latency_benchmark.json](reports/latency_benchmark.json).
 
@@ -254,6 +251,8 @@ Full execution trace recorded in [reports/offline_outage_resilience_report.json]
 ---
 
 ## Automated Verification & Test Instructions
+
+**Verified suite:** 55 tests passed with zero warnings on Python 3.12 (49 existing tests plus six regressions).
 
 Every test in this repository is **assertion-based** and exits with status `0` upon full pass or non-zero (`1`) upon any failure.
 

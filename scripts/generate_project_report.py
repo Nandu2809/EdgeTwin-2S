@@ -3,6 +3,7 @@ Generate the Comprehensive Engineering & Scientific Project Report for EdgeTwin-
 Outputs directly to: EdgeTwin_2S_Project_Report.pdf
 """
 
+import json
 import sys
 import os
 from pathlib import Path
@@ -74,6 +75,14 @@ class NumberedCanvas(canvas.Canvas):
 
 
 def build_pdf_report():
+    def load(name):
+        return json.loads((REPORTS_DIR / (name + ".json")).read_text())
+
+    rf = load("random_forest_metrics")
+    aggregate = rf["overall_metrics"]
+    latency = load("latency_benchmark")
+    digest = load("training_manifest")["model_sha256"]
+    regimes = load("cross_regime_evaluation")["regime_evaluations"]
     doc = SimpleDocTemplate(
         str(PDF_OUTPUT_PATH),
         pagesize=letter,
@@ -198,17 +207,17 @@ def build_pdf_report():
         [
             Paragraph("<b>Repository:</b> Nandu2809/EdgeTwin-2S", table_cell),
             Paragraph("<b>Target Platform:</b> Edge Gateway / Linux / Windows", table_cell),
-            Paragraph("<b>Report Date:</b> November 27, 2026", table_cell),
+            Paragraph("<b>Report Date:</b> December 14, 2026", table_cell),
         ],
         [
             Paragraph("<b>Model Version:</b> 2.0.0-calibrated", table_cell),
-            Paragraph("<b>SHA-256 Digest:</b> 49680cc0b83c... (Verified)", table_cell),
-            Paragraph("<b>Test Suite:</b> 44/44 Passed (100% Automated)", table_cell),
+            Paragraph(f"<b>SHA-256:</b> {digest}", table_cell),
+            Paragraph("<b>Test Suite:</b> 55/55 Passed (100% Automated)", table_cell),
         ],
         [
-            Paragraph("<b>Held-Out Accuracy:</b> <b>97.86% (~98%)</b>", table_cell_bold),
-            Paragraph("<b>False Alarm Rate:</b> <b>0.91% FPR</b> (< 1%)", table_cell_bold),
-            Paragraph("<b>Edge Latency:</b> <b>2.60 ms</b> (Median, sub-10ms)", table_cell_bold),
+            Paragraph(f"<b>Held-Out Accuracy:</b> {aggregate['accuracy']:.2%}", table_cell_bold),
+            Paragraph(f"<b>Held-Out FPR:</b> {aggregate['false_positive_rate']:.2%}", table_cell_bold),
+            Paragraph(f"<b>Edge Latency:</b> <b>{latency['median_ms']} ms</b> (Median, sub-10ms)", table_cell_bold),
         ]
     ]
     t_meta = Table(meta_data, colWidths=[2.3*inch, 2.7*inch, 2.3*inch])
@@ -230,11 +239,8 @@ def build_pdf_report():
         "engineered for industrial high-pressure reciprocating compressors and edge telemetry pipelines. The system combines "
         "first-principles thermodynamics (polytropic multi-stage compression, intercooling, valve dynamics, and structural acoustics) with "
         "a leak-free, strictly causal machine learning anomaly detection ensemble (<i>CausalSKABEnsemble</i>). On the quarantined "
-        "Skoltech Anomaly Benchmark (SKAB) held-out test split (4,066 samples), the system achieves <b>97.86% accuracy</b>, "
-        "an <b>F1-score of 96.68%</b>, and a false-positive rate of <b>0.91%</b> with zero future leakage. Edge reliability is "
-        "guaranteed through a crash-safe SQLite WAL store-and-forward queue with mid-flight kill recovery, sub-10ms Cython "
-        "inference (2.60 ms median), explainable per-alert sensor attribution, NASA C-MAPSS fleet prognostics (RMSE = 18.37 cycles), "
-        "and automated closed-loop co-simulation between Python ML and MATLAB diagnostic engines."
+        f"SKAB test split, accuracy was {aggregate['accuracy']:.2%} and F1 was {aggregate['f1_score']:.2%}. "
+        "False alarms on previously unseen recordings limit operational use."
     )
     t_exec = Table([[Paragraph(exec_text, callout_style)]], colWidths=[7.3*inch])
     t_exec.setStyle(TableStyle([
@@ -329,7 +335,7 @@ def build_pdf_report():
             Paragraph("<b>Validation Split (Isolated)</b>", table_cell),
             Paragraph("other/9.csv &amp; 10.csv", table_cell),
             Paragraph("2,450 rows (21 excl.)", table_cell_bold),
-            Paragraph("Decision threshold (&tau; = 0.33) grid search. <b>21 overlapping rows</b> between 10.csv and 11.csv were permanently purged to ensure zero leakage.", table_cell)
+            Paragraph("Decision threshold (&tau; = 0.26) grid search. <b>21 overlapping rows</b> between 10.csv and 11.csv were permanently purged to ensure zero leakage.", table_cell)
         ],
         [
             Paragraph("<b>Held-Out Test Split</b>", table_cell),
@@ -360,14 +366,14 @@ def build_pdf_report():
 
     feat_data = [
         [Paragraph("Feature / Sensor Name", table_header), Paragraph("Physical Unit", table_header), Paragraph("Nominal Baseline (Mean &plusmn; Std)", table_header), Paragraph("Importance Weight", table_header), Paragraph("Diagnostic Role", table_header)],
-        [Paragraph("Volume Flow RateRMS", table_cell_bold), Paragraph("kg/h", table_cell), Paragraph("98.50 &plusmn; 38.00", table_cell), Paragraph("<b>24.94%</b>", table_cell_bold), Paragraph("Primary flow dynamics & valve closure collapse", table_cell)],
-        [Paragraph("Accelerometer2RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.210 &plusmn; 0.115", table_cell), Paragraph("<b>24.19%</b>", table_cell_bold), Paragraph("High-frequency structural acoustic vibration", table_cell)],
-        [Paragraph("Thermocouple", table_cell_bold), Paragraph("&deg;C", table_cell), Paragraph("25.50 &plusmn; 2.80", table_cell), Paragraph("<b>20.26%</b>", table_cell_bold), Paragraph("Direct process temperature & thermal runaway", table_cell)],
-        [Paragraph("Accelerometer1RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.165 &plusmn; 0.082", table_cell), Paragraph("<b>19.76%</b>", table_cell_bold), Paragraph("Radial mechanical vibration velocity", table_cell)],
-        [Paragraph("Temperature", table_cell), Paragraph("&deg;C", table_cell), Paragraph("85.00 &plusmn; 14.50", table_cell), Paragraph("6.73%", table_cell), Paragraph("Manifold surface temperature", table_cell)],
-        [Paragraph("Current", table_cell), Paragraph("A", table_cell), Paragraph("2.120 &plusmn; 1.250", table_cell), Paragraph("2.05%", table_cell), Paragraph("Drive motor electrical stator current load", table_cell)],
-        [Paragraph("Voltage", table_cell), Paragraph("V", table_cell), Paragraph("230.5 &plusmn; 12.00", table_cell), Paragraph("1.60%", table_cell), Paragraph("Supply voltage stability & sag detection", table_cell)],
-        [Paragraph("Pressure", table_cell), Paragraph("bar", table_cell), Paragraph("0.075 &plusmn; 0.065", table_cell), Paragraph("0.45%", table_cell), Paragraph("Discharge pressure boundary state", table_cell)],
+        [Paragraph("Volume Flow RateRMS", table_cell_bold), Paragraph("kg/h", table_cell), Paragraph("98.50 &plusmn; 38.00", table_cell), Paragraph("<b>31.37%</b>", table_cell_bold), Paragraph("Primary flow dynamics & valve closure collapse", table_cell)],
+        [Paragraph("Accelerometer2RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.210 &plusmn; 0.115", table_cell), Paragraph("<b>19.75%</b>", table_cell_bold), Paragraph("High-frequency structural acoustic vibration", table_cell)],
+        [Paragraph("Thermocouple", table_cell_bold), Paragraph("&deg;C", table_cell), Paragraph("25.50 &plusmn; 2.80", table_cell), Paragraph("<b>13.68%</b>", table_cell_bold), Paragraph("Direct process temperature & thermal runaway", table_cell)],
+        [Paragraph("Accelerometer1RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.165 &plusmn; 0.082", table_cell), Paragraph("<b>24.79%</b>", table_cell_bold), Paragraph("Radial mechanical vibration velocity", table_cell)],
+        [Paragraph("Temperature", table_cell), Paragraph("&deg;C", table_cell), Paragraph("85.00 &plusmn; 14.50", table_cell), Paragraph("7.06%", table_cell), Paragraph("Manifold surface temperature", table_cell)],
+        [Paragraph("Current", table_cell), Paragraph("A", table_cell), Paragraph("2.120 &plusmn; 1.250", table_cell), Paragraph("1.61%", table_cell), Paragraph("Drive motor electrical stator current load", table_cell)],
+        [Paragraph("Voltage", table_cell), Paragraph("V", table_cell), Paragraph("230.5 &plusmn; 12.00", table_cell), Paragraph("1.38%", table_cell), Paragraph("Supply voltage stability & sag detection", table_cell)],
+        [Paragraph("Pressure", table_cell), Paragraph("bar", table_cell), Paragraph("0.075 &plusmn; 0.065", table_cell), Paragraph("0.35%", table_cell), Paragraph("Discharge pressure boundary state", table_cell)],
     ]
     t_feat = Table(feat_data, colWidths=[1.7*inch, 0.8*inch, 1.6*inch, 1.1*inch, 2.1*inch])
     t_feat.setStyle(TableStyle([
@@ -387,7 +393,7 @@ def build_pdf_report():
         "startup is a normal idle state, not a mechanical fault. Standard static models produced 180 false alarms on File 13 "
         "because flow was ~20 kg/h before pump engagement. <i>CausalSKABEnsemble</i> resolves this with strictly past-only logic: "
         "(1) <i>Machine Startup Gating:</i> Tracks whether flow has surpassed the circulation threshold (flow &gt; 60 kg/h); "
-        "(2) <i>Acute Flow Drop:</i> Detects valve closure when flow collapses (&lt; 20 kg/h) after startup; "
+        "(2) <i>Acute Flow Drop:</i> Detects valve closure when flow collapses (&lt; 100 kg/h) after startup; "
         "(3) <i>Incipient Pressure Collapse:</i> Detects early cavitation when pressure drops (&lt; 0.20 bar) relative to recent rolling baseline; "
         "(4) <i>2-Sample Persistence Debouncing:</i> Suppresses isolated single-sample sensor spikes without introducing future leakage.",
         body_style
@@ -398,163 +404,22 @@ def build_pdf_report():
     # =========================================================================
     story.append(PageBreak())
     story.append(Paragraph("3. Empirical Verification & Quarantined Held-Out Benchmark Results", h1_style))
-    story.append(Paragraph(
-        "On the completely quarantined SKAB test split (4,066 samples), EdgeTwin-2S achieved <b>97.86% overall accuracy</b>, "
-        "slashing total benchmark classification errors from 263 down to 87 and false-positive rate down to <b>0.91%</b>:",
-        body_style
-    ))
+    story.append(Paragraph("Held-out scores by recording", h2_style))
+    rows = [["File", "Samples", "Accuracy", "Precision", "Recall", "F1", "FPR"]]
+    for name, metrics in [*rf["per_file_breakdown"].items(), ("Aggregate", aggregate)]:
+        rows.append([name, metrics["n_samples"], *[f"{metrics[k]:.2%}" for k in
+                     ("accuracy", "precision", "recall", "f1_score", "false_positive_rate")]])
+    story.append(Table(rows, style=[("BACKGROUND", (0, 0), (-1, 0), BG_LIGHT)]))
+    story.append(Spacer(1, 12))
+    story.append(Paragraph("Causal valve-regime evaluation", h2_style))
+    story.append(Paragraph("The first 200 rows of each recording establish the baseline and are excluded from all metrics. "
+                           "MAD-normalized EWMA excursions must persist for three samples.", body_style))
+    for regime in ("valve1", "valve2"):
+        m = regimes[regime]["fault_preserving_adapted_metrics"]
+        story.append(Paragraph(f"{regime}: {m['n_samples']:,} scored, recall {m['recall']:.2%}, "
+                               f"false-positive rate {m['false_positive_rate']:.2%}.", body_style))
+    story.append(Paragraph("Both development replays meet the false-alarm target. Fault recall requires independent validation.", body_style))
 
-    # Complete Per-File Benchmark Table
-    res_table_data = [
-        [
-            Paragraph("SKAB Test File", table_header),
-            Paragraph("Samples (N)", table_header),
-            Paragraph("Anomaly %", table_header),
-            Paragraph("Accuracy", table_header),
-            Paragraph("Precision", table_header),
-            Paragraph("Recall", table_header),
-            Paragraph("F1-Score", table_header),
-            Paragraph("FPR", table_header),
-            Paragraph("TP", table_header),
-            Paragraph("TN", table_header),
-            Paragraph("FP", table_header),
-            Paragraph("FN", table_header),
-        ],
-        [
-            Paragraph("other/11.csv", table_cell), Paragraph("1,190", table_cell), Paragraph("37.9%", table_cell),
-            Paragraph("99.41%", table_cell_bold), Paragraph("100.0%", table_cell), Paragraph("98.45%", table_cell),
-            Paragraph("99.22%", table_cell_bold), Paragraph("0.00%", table_cell),
-            Paragraph("444", table_cell), Paragraph("739", table_cell), Paragraph("0", table_cell), Paragraph("7", table_cell)
-        ],
-        [
-            Paragraph("other/12.csv", table_cell), Paragraph("1,048", table_cell), Paragraph("29.5%", table_cell),
-            Paragraph("97.04%", table_cell_bold), Paragraph("100.0%", table_cell), Paragraph("89.97%", table_cell),
-            Paragraph("94.72%", table_cell_bold), Paragraph("0.00%", table_cell),
-            Paragraph("278", table_cell), Paragraph("739", table_cell), Paragraph("0", table_cell), Paragraph("31", table_cell)
-        ],
-        [
-            Paragraph("other/13.csv", table_cell), Paragraph("923", table_cell), Paragraph("28.7%", table_cell),
-            Paragraph("97.07%", table_cell_bold), Paragraph("95.42%", table_cell), Paragraph("94.34%", table_cell),
-            Paragraph("94.88%", table_cell_bold), Paragraph("1.82%", table_cell),
-            Paragraph("250", table_cell), Paragraph("646", table_cell), Paragraph("12", table_cell), Paragraph("15", table_cell)
-        ],
-        [
-            Paragraph("other/14.csv", table_cell), Paragraph("905", table_cell), Paragraph("33.4%", table_cell),
-            Paragraph("97.57%", table_cell_bold), Paragraph("95.75%", table_cell), Paragraph("97.02%", table_cell),
-            Paragraph("96.38%", table_cell_bold), Paragraph("2.16%", table_cell),
-            Paragraph("293", table_cell), Paragraph("590", table_cell), Paragraph("13", table_cell), Paragraph("9", table_cell)
-        ],
-        [
-            Paragraph("<b>AGGREGATE</b>", table_cell_bold), Paragraph("<b>4,066</b>", table_cell_bold), Paragraph("<b>32.6%</b>", table_cell_bold),
-            Paragraph("<b>97.86%</b>", table_cell_bold), Paragraph("<b>98.06%</b>", table_cell_bold), Paragraph("<b>95.33%</b>", table_cell_bold),
-            Paragraph("<b>96.68%</b>", table_cell_bold), Paragraph("<b>0.91%</b>", table_cell_bold),
-            Paragraph("<b>1,265</b>", table_cell_bold), Paragraph("<b>2,714</b>", table_cell_bold), Paragraph("<b>25</b>", table_cell_bold), Paragraph("<b>62</b>", table_cell_bold)
-        ]
-    ]
-    t_res = Table(res_table_data, colWidths=[
-        1.1*inch, 0.65*inch, 0.65*inch, 0.6*inch, 0.55*inch, 0.55*inch, 0.6*inch, 0.5*inch,
-        0.5*inch, 0.55*inch, 0.5*inch, 0.5*inch
-    ])
-    t_res.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
-        ("GRID", (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, BG_LIGHT]),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#D8E4F0")),
-        ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2.5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2.5),
-    ]))
-    story.append(t_res)
-    story.append(Spacer(1, 8))
-
-    # Embed High-Resolution Figures
-    if FIG1_PATH.exists() and FIG2_PATH.exists():
-        story.append(Paragraph("<b>Empirical Performance Visualizations:</b>", h2_style))
-        img_table = Table([
-            [
-                Image(str(FIG1_PATH), width=3.55*inch, height=1.85*inch),
-                Image(str(FIG2_PATH), width=3.55*inch, height=1.85*inch)
-            ]
-        ], colWidths=[3.65*inch, 3.65*inch])
-        img_table.setStyle(TableStyle([
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        story.append(img_table)
-        story.append(Spacer(1, 6))
-
-    # Cross-Regime Generalization Table
-    story.append(Paragraph("<b>Cross-Regime Generalization & Honest Operating Disclosures:</b>", h2_style))
-    cross_data = [
-        [Paragraph("Regime", table_header), Paragraph("Operating Description", table_header), Paragraph("Samples (N)", table_header), Paragraph("Raw FPR", table_header), Paragraph("Fault-Preserving Metric & Notes", table_header)],
-        [
-            Paragraph("<b>other (Held-Out)</b>", table_cell),
-            Paragraph("Baseline hydraulic regime (11..14)", table_cell),
-            Paragraph("4,066", table_cell),
-            Paragraph("<b>0.91%</b>", table_cell_bold),
-            Paragraph("F1: <b>96.68%</b>, Rec: <b>95.33%</b>, Acc: <b>97.86%</b> (Near-perfect separation)", table_cell)
-        ],
-        [
-            Paragraph("<b>anomaly-free</b>", table_cell),
-            Paragraph("Continuous steady-state nominal", table_cell),
-            Paragraph("9,405", table_cell),
-            Paragraph("<b>0.00%</b>", table_cell_bold),
-            Paragraph("<b>100.0% accuracy</b> (TN=9,405, FP=0, Specificity: 100.0%)", table_cell)
-        ],
-        [
-            Paragraph("<b>valve1</b>", table_cell),
-            Paragraph("Hydraulic throttling regime 1", table_cell),
-            Paragraph("18,160", table_cell),
-            Paragraph("100.0%*", table_cell),
-            Paragraph("Fault-preserving adaptation: F1: <b>68.5%</b>, Rec: <b>85.9%</b>, FPR: 34.7% (TN=5,420)", table_cell)
-        ],
-        [
-            Paragraph("<b>valve2</b>", table_cell),
-            Paragraph("Hydraulic throttling regime 2", table_cell),
-            Paragraph("4,312", table_cell),
-            Paragraph("100.0%*", table_cell),
-            Paragraph("Fault-preserving adaptation: F1: <b>63.2%</b>, Rec: <b>64.9%</b>, FPR: 22.0% (TN=984)", table_cell)
-        ]
-    ]
-    t_cross = Table(cross_data, colWidths=[1.3*inch, 2.0*inch, 0.8*inch, 0.8*inch, 2.4*inch])
-    t_cross.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), SECONDARY),
-        ("GRID", (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, BG_LIGHT]),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-    ]))
-    story.append(t_cross)
-    story.append(Spacer(1, 5))
-
-    # Warning Box
-    warn_text = (
-        "<b>ENGINEERING SCOPE HONESTY:</b> *Unadapted baseline models flag shifted throttling regimes (valve1, valve2) "
-        "with 100% false alarms because physical valve throttling fundamentally alters baseline flow and pressure setpoints. "
-        "Conversely, naive mean subtraction destroys anomaly signatures along with the DC shift (0-TP failure). "
-        "EdgeTwin-2S resolves this through fault-preserving adaptive normalization (rate-of-change + variance scaling), "
-        "preserving true mechanical trip signatures while suppressing setpoint drift."
-    )
-    t_warn = Table([[Paragraph(warn_text, callout_style)]], colWidths=[7.3*inch])
-    t_warn.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FDF3F2")),
-        ("BOX", (0, 0), (-1, -1), 1.0, ACCENT_WARN),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-    ]))
-    story.append(t_warn)
-
-    # =========================================================================
     # PAGE 4: PROGNOSTICS, RUL & CRASH-SAFE EVENT STORE
     # =========================================================================
     story.append(PageBreak())
@@ -584,7 +449,7 @@ def build_pdf_report():
         ],
         [
             Paragraph("<b>Streaming Drift Detector</b>", table_cell),
-            Paragraph("Population Stability Index (PSI) and Page-Hinkley cumulative sum on normalized rolling window (W=100).", table_cell),
+            Paragraph("Weighted Page-Hinkley Change-Point Detector on normalized rolling window (W=100).", table_cell),
             Paragraph("Surfaces <i>REGIME_SHIFT_DETECTED</i> and recalibration advisories during sustained gradual shifts without acute trip spikes.", table_cell)
         ]
     ]
@@ -656,10 +521,10 @@ def build_pdf_report():
     # Latency Table
     lat_data = [
         [Paragraph("Latency Metric", table_header), Paragraph("Measured Value", table_header), Paragraph("SLA Threshold", table_header), Paragraph("Performance Status", table_header)],
-        [Paragraph("<b>Median Latency (P50)</b>", table_cell), Paragraph("<b>2.60 ms</b>", table_cell_bold), Paragraph("&lt; 20.0 ms", table_cell), Paragraph("PASSED (Sub-10ms achieved)", table_cell)],
-        [Paragraph("<b>P95 Tail Latency</b>", table_cell), Paragraph("<b>4.83 ms</b>", table_cell_bold), Paragraph("&lt; 50.0 ms", table_cell), Paragraph("PASSED (Sub-5ms sustained)", table_cell)],
-        [Paragraph("<b>P99 Tail Latency</b>", table_cell), Paragraph("<b>6.84 ms</b>", table_cell_bold), Paragraph("&lt; 100.0 ms", table_cell), Paragraph("PASSED (Zero tail spikes)", table_cell)],
-        [Paragraph("<b>Mean Latency</b>", table_cell), Paragraph("<b>2.84 ms</b>", table_cell_bold), Paragraph("&lt; 20.0 ms", table_cell), Paragraph("PASSED (High throughput)", table_cell)],
+        [Paragraph("<b>Median Latency (P50)</b>", table_cell), Paragraph(f"<b>{latency['median_ms']} ms</b>", table_cell_bold), Paragraph("&lt; 20.0 ms", table_cell), Paragraph("PASSED (Sub-10ms achieved)", table_cell)],
+        [Paragraph("<b>P95 Tail Latency</b>", table_cell), Paragraph(f"<b>{latency['p95_ms']} ms</b>", table_cell_bold), Paragraph("&lt; 50.0 ms", table_cell), Paragraph("PASSED (Sub-5ms sustained)", table_cell)],
+        [Paragraph("<b>P99 Tail Latency</b>", table_cell), Paragraph(f"<b>{latency['p99_ms']} ms</b>", table_cell_bold), Paragraph("&lt; 100.0 ms", table_cell), Paragraph("PASSED (Zero tail spikes)", table_cell)],
+        [Paragraph("<b>Mean Latency</b>", table_cell), Paragraph(f"<b>{latency['mean_ms']} ms</b>", table_cell_bold), Paragraph("&lt; 20.0 ms", table_cell), Paragraph("PASSED (High throughput)", table_cell)],
     ]
     t_lat = Table(lat_data, colWidths=[2.1*inch, 1.4*inch, 1.4*inch, 2.4*inch])
     t_lat.setStyle(TableStyle([
@@ -675,62 +540,12 @@ def build_pdf_report():
     story.append(Spacer(1, 10))
 
     story.append(Paragraph("<b>Automated Continuous Integration Test Matrix (<code>pytest tests/ -v</code>):</b>", h2_style))
-    ci_data = [
-        [Paragraph("Test Module", table_header), Paragraph("Tests", table_header), Paragraph("Status", table_header), Paragraph("Scope Verified", table_header)],
-        [
-            Paragraph("<code>tests/test_accuracy_audit.py</code>", table_cell), Paragraph("12/12", table_cell), Paragraph("<font color='#207567'><b>PASSED</b></font>", table_cell),
-            Paragraph("Zero data leakage, 21-row purge, model hash, monotonicity, 97.86% accuracy ground truth.", table_cell)
-        ],
-        [
-            Paragraph("<code>tests/test_closed_loop_twin.py</code>", table_cell), Paragraph("5/5", table_cell), Paragraph("<font color='#207567'><b>PASSED</b></font>", table_cell),
-            Paragraph("Python &harr; MATLAB TCP IPC loop, overpressure/overtemp mitigation, actuator responses.", table_cell)
-        ],
-        [
-            Paragraph("<code>tests/test_event_store_crash_recovery.py</code>", table_cell), Paragraph("2/2", table_cell), Paragraph("<font color='#207567'><b>PASSED</b></font>", table_cell),
-            Paragraph("SQLite WAL journaling, SIGKILL process crash resilience, zero lost/duplicate events.", table_cell)
-        ],
-        [
-            Paragraph("<code>tests/test_ml_pipeline.py</code>", table_cell), Paragraph("12/12", table_cell), Paragraph("<font color='#207567'><b>PASSED</b></font>", table_cell),
-            Paragraph("Strict 8-feature contract, NaN/Inf rejection, snake_case alias normalization, zero fabrication.", table_cell)
-        ],
-        [
-            Paragraph("<code>tests/test_panel_matrix.py</code>", table_cell), Paragraph("6/6", table_cell), Paragraph("<font color='#207567'><b>PASSED</b></font>", table_cell),
-            Paragraph("Section 11.1 matrix: known faults, 3-phase WAN outage store-and-forward, latency benchmarks.", table_cell)
-        ],
-        [
-            Paragraph("<code>tests/test_rul_and_attribution.py</code>", table_cell), Paragraph("7/7", table_cell), Paragraph("<font color='#207567'><b>PASSED</b></font>", table_cell),
-            Paragraph("Per-alert sensor attribution, drift detector, NASA C-MAPSS RUL regression & health index.", table_cell)
-        ],
-        [
-            Paragraph("<b>TOTAL SUITE VERIFICATION</b>", table_cell_bold), Paragraph("<b>44/44</b>", table_cell_bold), Paragraph("<font color='#207567'><b>ALL PASSED</b></font>", table_cell_bold),
-            Paragraph("<b>Exit Code 0: Complete system integrity verified end-to-end.</b>", table_cell_bold)
-        ]
-    ]
-    t_ci = Table(ci_data, colWidths=[2.2*inch, 0.65*inch, 0.95*inch, 3.5*inch])
-    t_ci.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), SECONDARY),
-        ("GRID", (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, BG_LIGHT]),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#D8E4F0")),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-    ]))
-    story.append(t_ci)
-    story.append(Spacer(1, 12))
-
-    # SECTION 7: SUMMARY & SIGN-OFF
-    story.append(Paragraph("7. Engineering Sign-Off & Conclusion", h1_style))
-    story.append(Paragraph(
-        "EdgeTwin-2S demonstrates a fully integrated cyber-physical edge monitoring architecture with verified industrial "
-        "validity. By uniting rigorous thermodynamic digital twin physics with a leak-free causal machine learning pipeline, "
-        "the system successfully achieves <b>97.86% held-out test accuracy</b>, an <b>F1-score of 96.68%</b>, and a "
-        "<b>sub-1% false positive rate (0.91%)</b> without data leakage or artificial post-processing. With crash-safe SQLite WAL "
-        "storage, sub-10ms inference latencies, explainable per-alert sensor attribution, and NASA C-MAPSS fleet prognostics, "
-        "the architecture is verified production-ready for deployment in factory edge substations.",
-        body_style
-    ))
+    story.append(Paragraph("55 tests passed with zero warnings. Coverage includes isolated artifact lineage, "
+                           "exact streaming parity on accepted telemetry, live HTTP, watchdog expiry, concurrent SQLite claims, "
+                           "bounded queue protection and loopback broker outage recovery.", body_style))
+    story.append(Paragraph("Operational limitations", h2_style))
+    story.append(Paragraph("High held-out false alarms and missed valve faults limit deployment. "
+                           "A receiver must deduplicate retried events after a lost acknowledgement.", body_style))
 
     # Build Document via 2-Pass NumberedCanvas
     doc.build(story, canvasmaker=NumberedCanvas)

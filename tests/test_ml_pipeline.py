@@ -329,3 +329,37 @@ def run_tests() -> int:
 if __name__ == "__main__":
     exit_code = run_tests()
     sys.exit(exit_code)
+
+
+def test_exact_streaming_recording_parity():
+    from scripts.ml.predict import model, REQUIRED_FEATURES, predict_reading, reset_asset_state
+    import pandas as pd
+    from pathlib import Path
+    frame = pd.read_csv(Path(__file__).resolve().parents[1] / "data/raw/skab/other/13.csv", sep=";")[REQUIRED_FEATURES]
+    # Rejected telemetry never advances the causal history.
+    valid = frame["Pressure"] >= 0
+    expected = model.predict_proba(frame[valid])[:, 1].tolist()
+    reset_asset_state("TEST_ASSET")
+    scores = []
+    for row in frame.to_dict("records"):
+        result = predict_reading(row, asset_id="TEST_ASSET")
+        if row["Pressure"] < 0:
+            assert result["status"] == "SENSOR_FAULT"
+        else:
+            scores.append(result["anomaly_probability"])
+    assert scores == expected
+    reset_asset_state("TEST_ASSET")
+    assert predict_reading(frame.iloc[0].to_dict(), asset_id="TEST_ASSET")["anomaly_probability"] == expected[0]
+
+
+def test_frozen_lineage_and_validation_bound():
+    import hashlib
+    import json
+    from scripts.ml.predict import ROOT_DIR, MODEL_PATH
+    manifest = json.loads((ROOT_DIR / "reports/training_manifest.json").read_text())
+    assert manifest["model_sha256"] == hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest()
+    assert manifest["split_definitions"]["train"]["files"] == [f"other/{i}.csv" for i in range(1, 9)]
+    calibration = json.loads((ROOT_DIR / "reports/threshold_validation.json").read_text())
+    metrics = calibration["validation_performance_at_selected_threshold"]
+    assert metrics["n_samples"] == 2450
+    assert 100 * metrics["fp"] <= metrics["tn"] + metrics["fp"]

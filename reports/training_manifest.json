@@ -1,6 +1,7 @@
 {
+  "model_sha256": "a6deb3009a65e3a46c3a7c660ea1fe9f9b3342daa6bb40272cdeecbef41d6fc4",
   "manifest_version": "1.0.0",
-  "created_timestamp": "2026-12-02T12:31:19.971552",
+  "created_timestamp": "2026-12-14T18:14:01.016435",
   "dataset_name": "SKAB (Skoltech Anomaly Benchmark)",
   "dataset_files": {
     "other/1.csv": {
@@ -37,7 +38,7 @@
     },
     "other/9.csv": {
       "row_count": 1144,
-      "sha256": "11c4514b0bc706acff637fea6707ad9258ac878fe9dff3d0b11d2b618d94d8ea"
+      "sha256": "1b50c3532af7fe51cd3b9ac7181a5a672b5858ea8536b98d0fc0be67dd8413ca"
     },
     "other/10.csv": {
       "row_count": 1327,
@@ -45,19 +46,19 @@
     },
     "other/11.csv": {
       "row_count": 1190,
-      "sha256": "98a2fff3b6516205ae2e12f2dd30d7f08465fe4321a1bd5cf823396985ecb37b"
+      "sha256": "de6f68e68fa665020bfdcc515267f10059dada02b35e41967f5c2426fb06ad6d"
     },
     "other/12.csv": {
       "row_count": 1048,
-      "sha256": "b0882efbcf2669223ae78bee61c9f10074a9b2375f0e86b8957ae5ce4aad1e72"
+      "sha256": "22767e62be28a966d4a1282a7184e3e52fa3e0d4ec5c7dfc1efcc5777776f9a0"
     },
     "other/13.csv": {
       "row_count": 923,
-      "sha256": "b3f1da02064d11234836a9fa1a2536bb0d3b6c6998ab60b0b71869b98e94d860"
+      "sha256": "22a333036966b91394450185ce0e439c21dc26f0636b8e19ddd2ccbae43f549e"
     },
     "other/14.csv": {
       "row_count": 905,
-      "sha256": "c7f361e55397cc9efd4a76b6876111eda79b650d10aeb007342ca5972152eaef"
+      "sha256": "05bdf7c636b5db19c4ae54b64efdb6014ba6413a0b1d040ca1972fcad25110d9"
     }
   },
   "split_definitions": {
@@ -157,15 +158,15 @@
     "label_column": "anomaly"
   },
   "calibration": {
-    "decision_threshold": 0.33,
-    "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.02"
+    "decision_threshold": 0.26,
+    "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.01"
   },
   "artifact_provenance": {
     "primary_model_path": "models/random_forest.joblib",
-    "primary_model_sha256": "b02335ec63dda678e145671f59ca5cd6e9f4be6d1bd276128aec6e8bc4b4ebc3",
+    "primary_model_sha256": "a6deb3009a65e3a46c3a7c660ea1fe9f9b3342daa6bb40272cdeecbef41d6fc4",
     "secondary_model_path": null,
     "secondary_model_status": "DEDUPLICATED (redundant scripts/models/ copy eliminated)",
     "model_version": "2.0.0-calibrated",
-    "shipped_artifact_lineage_audit": "Audit finding: The shipped baseline model artifact records 10,450 training samples from an earlier composite experimental partition (files 1, 2, 4, 5, 7, 9, 10, 11, 13, 14), which explains the sample count difference vs. the documented 8,392 training split (files 1..8). The shipped model is preserved for verified benchmark compatibility across Section 11.1 matrix tests, while explicit clean retraining on the documented 8,392 split runs deterministically without silently reusing stale model files."
+    "shipped_artifact_lineage_audit": "Fitted exclusively on other/1.csv through other/8.csv."
   }
 }

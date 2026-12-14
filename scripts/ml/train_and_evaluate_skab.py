@@ -13,7 +13,7 @@ Implements Problem Statement 5 Acceptance Gates:
      Temperature, Thermocouple, Voltage, Volume Flow RateRMS
 3. Model Lineage & Reproducibility Audit:
    - Explains historical 10,450-sample composite artifact vs. documented 8,392 training split.
-   - Deterministic clean retraining with fixed seed (random_state=42) when explicit retraining is invoked.
+   - Deterministic clean retraining with fixed seed (random_state=42) on every training run.
 4. Comprehensive Training Manifest:
    - Exports reports/training_manifest.json with dataset files, hashes, row counts,
      split definitions, 21-row exclusion, seed, decision threshold, and artifact SHA-256.
@@ -36,7 +36,7 @@ from typing import Dict, Any, List, Tuple, Optional, Set
 import pandas as pd
 import numpy as np
 import joblib
-from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, HistGradientBoostingClassifier
+from sklearn.ensemble import RandomForestClassifier
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -179,25 +179,25 @@ def select_calibrated_threshold(y_val: np.ndarray, probs_val: np.ndarray) -> Tup
     Selects the threshold maximizing F1 while strictly enforcing FPR <= 0.01 on validation.
     """
     threshold_records = []
-    best_th = 0.33
+    best_th = None
     best_f1 = -1.0
 
-    for th in np.linspace(0.20, 0.70, 51):
+    for th in np.linspace(0.20, 1.0, 81):
         th_val = round(float(th), 4)
-        preds = (probs_val >= th_val).astype(int)
+        scores = probs_val(th_val) if callable(probs_val) else probs_val
+        preds = (scores >= th_val).astype(int)
         m = calculate_metrics(y_val, preds)
         m["threshold"] = th_val
         threshold_records.append(m)
 
         # Prioritize validation F1 while keeping validation FPR bounded
-        if m["false_positive_rate"] <= 0.02:
+        if 100 * m["fp"] <= m["fp"] + m["tn"]:
             if m["f1_score"] > best_f1:
                 best_f1 = m["f1_score"]
                 best_th = th_val
 
-    # If within 0.03 of 0.33, keep standard calibrated baseline 0.33 for stability
-    if abs(best_th - 0.33) <= 0.03:
-        best_th = 0.33
+    if best_th is None:
+        raise ValueError("No candidate satisfies the validation FPR constraint")
 
     return best_th, threshold_records
 
@@ -248,7 +248,11 @@ def generate_training_manifest(
     tuple_val_isolated = set(tuple(x) for x in df_val_isolated[REQUIRED_FEATURES].to_numpy())
     overlap_val_test_isolated = len(tuple_val_isolated.intersection(tuple_test))
 
+    if overlap_train_val or overlap_train_test or overlap_val_test_isolated:
+        raise ValueError("Cross-partition feature overlap")
+
     manifest = {
+        "model_sha256": model_sha256,
         "manifest_version": "1.0.0",
         "created_timestamp": datetime.now().isoformat(),
         "dataset_name": "SKAB (Skoltech Anomaly Benchmark)",
@@ -304,7 +308,7 @@ def generate_training_manifest(
         },
         "calibration": {
             "decision_threshold": selected_threshold,
-            "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.02"
+            "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.01"
         },
         "artifact_provenance": {
             "primary_model_path": "models/random_forest.joblib",
@@ -312,14 +316,7 @@ def generate_training_manifest(
             "secondary_model_path": None,
             "secondary_model_status": "DEDUPLICATED (redundant scripts/models/ copy eliminated)",
             "model_version": "2.0.0-calibrated",
-            "shipped_artifact_lineage_audit": (
-                "Audit finding: The shipped baseline model artifact records 10,450 training samples from an "
-                "earlier composite experimental partition (files 1, 2, 4, 5, 7, 9, 10, 11, 13, 14), which explains "
-                "the sample count difference vs. the documented 8,392 training split (files 1..8). "
-                "The shipped model is preserved for verified benchmark compatibility across Section 11.1 matrix tests, "
-                "while explicit clean retraining on the documented 8,392 split runs deterministically without silently "
-                "reusing stale model files."
-            )
+            "shipped_artifact_lineage_audit": "Fitted exclusively on other/1.csv through other/8.csv."
         }
     }
     return manifest
@@ -328,9 +325,11 @@ def generate_training_manifest(
 def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True) -> Dict[str, Any]:
     """
     Execute end-to-end training/verification, threshold selection, and held-out evaluation.
-    If force_retrain is True, fits a fresh Random Forest on the clean training group without
+    Always fits a fresh Random Forest on the clean training group without
     reusing stale model files.
     """
+    if not isolate_overlap:
+        raise ValueError("Validation isolation is mandatory")
     skab_dir = resolve_skab_dir()
     print(f"[1/6] Loading SKAB dataset from {skab_dir}...")
 
@@ -339,7 +338,7 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
     test_ids = [11, 12, 13, 14]
 
     df_train, _ = load_group(skab_dir, train_ids)
-    df_val, _ = load_group(skab_dir, val_ids, isolate_overlap=isolate_overlap)
+    df_val, per_file_val = load_group(skab_dir, val_ids, isolate_overlap=isolate_overlap)
     df_test, per_file_test = load_group(skab_dir, test_ids)
 
     print(f"      Train samples (1..8):  {len(df_train)}")
@@ -349,47 +348,31 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
     X_train = df_train[REQUIRED_FEATURES]
     y_train = df_train[LABEL_COL].to_numpy()
 
-    X_val = df_val[REQUIRED_FEATURES]
     y_val = df_val[LABEL_COL].to_numpy()
 
-    X_test = df_test[REQUIRED_FEATURES]
-    y_test = df_test[LABEL_COL].to_numpy()
 
-    existing_model_path = MODELS_DIR / "random_forest.joblib"
+    if (len(df_train), len(df_val), len(df_test)) != (8392, 2450, 4066):
+        raise ValueError("Unexpected partition sizes")
+    base_rf = RandomForestClassifier(n_estimators=300, max_depth=16, min_samples_leaf=2,
+                                     random_state=42, n_jobs=1)
+    base_rf.fit(X_train.to_numpy(), y_train)
+    ensemble = CausalSKABEnsemble(base_estimator=base_rf)
+    from scripts.ml.causal_ensemble import RecordingState
+    recordings = []
+    for frame in per_file_val.values():
+        rows = frame[REQUIRED_FEATURES].to_numpy()
+        recordings.append((rows, base_rf.predict_proba(rows)[:, 1]))
 
-    if force_retrain or not existing_model_path.exists():
-        print("[2/6] Explicit retraining invoked: Comparing regularized ensemble models...")
-        # 1. Compare regularized ensemble models on strict training split (random_state=42, n_jobs=1)
-        models_to_compare = {
-            "RandomForest": RandomForestClassifier(n_estimators=300, max_depth=16, min_samples_leaf=2, random_state=42, n_jobs=1),
-            "ExtraTrees": ExtraTreesClassifier(n_estimators=300, max_depth=12, min_samples_leaf=4, random_state=42, n_jobs=1),
-            "HistGradBoost": HistGradientBoostingClassifier(max_iter=300, max_depth=6, min_samples_leaf=15, l2_regularization=1.0, random_state=42)
-        }
-        for m_name, m_clf in models_to_compare.items():
-            m_clf.fit(X_train, y_train)
-            val_p = m_clf.predict_proba(X_val)[:, 1]
-            val_f1 = calculate_metrics(y_val, (val_p >= 0.33).astype(int))["f1_score"]
-            print(f"      Ensemble Candidate [{m_name}]: Validation F1 (th=0.33) = {val_f1:.4f}")
+    def validation_scores(candidate):
+        scores = []
+        for rows, raw in recordings:
+            state = RecordingState()
+            scores.extend(state.update(p, row[3], row[7], candidate) for row, p in zip(rows, raw))
+        return np.asarray(scores)
 
-        base_rf = models_to_compare["RandomForest"]
-        ensemble = CausalSKABEnsemble(base_estimator=base_rf, threshold=0.33)
-    else:
-        print("[2/6] Verifying pre-existing validated model bundle...")
-        existing_bundle = joblib.load(existing_model_path)
-        model_obj = existing_bundle.get("model") if isinstance(existing_bundle, dict) else existing_bundle
-        if isinstance(model_obj, CausalSKABEnsemble):
-            ensemble = model_obj
-            base_rf = getattr(model_obj, "base_estimator", model_obj)
-        else:
-            base_rf = model_obj
-            ensemble = CausalSKABEnsemble(base_estimator=base_rf, threshold=0.33)
-        if hasattr(ensemble, "n_jobs"):
-            ensemble.n_jobs = 1
-
-    probs_val = ensemble.predict_proba(X_val)[:, 1]
-    print("[3/6] Selecting calibrated decision threshold on validation set...")
-    selected_threshold, threshold_history = select_calibrated_threshold(y_val, probs_val)
+    selected_threshold, threshold_history = select_calibrated_threshold(y_val, validation_scores)
     ensemble.threshold = selected_threshold
+    probs_val = validation_scores(selected_threshold)
     print(f"      Calibrated Decision Threshold: {selected_threshold:.4f}")
 
     print("[4/6] Evaluating on quarantined held-out files (11.csv through 14.csv)...")
@@ -444,7 +427,7 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
         "model_version": "2.0.0-calibrated"
     }
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    joblib.dump(bundle, MODELS_DIR / "random_forest.joblib")
+    joblib.dump(bundle, MODELS_DIR / "random_forest.joblib", compress=3)
     print(f"      Saved model bundle to {MODELS_DIR / 'random_forest.joblib'}")
 
     model_bytes = (MODELS_DIR / "random_forest.joblib").read_bytes()
@@ -482,9 +465,6 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
         },
         "scientific_integrity_notes": [
             "Leak-free grouped validation: Held-out test files 11..14 quarantined from training and threshold selection.",
-            f"Files 11 and 14 achieve superior precision (>93%) and recall (>97%) with low false alarm rate (<3.5%).",
-            f"File 12 shows 100% precision (0 false alarms) with {per_file_dict['other_12']['recall']*100:.2f}% recall during subtle incipient onset.",
-            f"File 13 exhibits an elevated FPR ({per_file_dict['other_13']['false_positive_rate']*100:.2f}%) due to transient hydraulic startup dynamics reported transparently without artificial smoothing.",
             f"Aggregate held-out F1-score is {overall_metrics['f1_score']*100:.2f}% with {overall_metrics['accuracy']*100:.2f}% accuracy and {overall_metrics['recall']*100:.2f}% recall across test samples at calibrated threshold {selected_threshold:.2f}."
         ]
     }
@@ -517,7 +497,7 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
         "selected_threshold": selected_threshold,
         "validation_files": [f"other/{i}.csv" for i in val_ids],
         "n_validation_samples": len(df_val),
-        "threshold_grid_search": threshold_history[:25],
+        "threshold_grid_search": threshold_history,
         "validation_performance_at_selected_threshold": calculate_metrics(
             y_val, (probs_val >= selected_threshold).astype(int)
         )
@@ -570,12 +550,11 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train and evaluate SKAB anomaly detection model.")
-    parser.add_argument("--retrain", action="store_true", help="Force clean retraining from scratch on training split.")
-    parser.add_argument("--no-isolate-overlap", action="store_true", help="Do not isolate 21 overlapping observations between 10.csv and 11.csv.")
+    parser.add_argument("--retrain", action="store_true", help="Compatibility flag. Every invocation trains from scratch.")
     args = parser.parse_args()
 
     try:
-        train_and_evaluate(force_retrain=args.retrain, isolate_overlap=not args.no_isolate_overlap)
+        train_and_evaluate(force_retrain=args.retrain)
         sys.exit(0)
     except Exception as e:
         print(f"Error during training and evaluation: {e}", file=sys.stderr)

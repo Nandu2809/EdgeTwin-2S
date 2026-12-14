@@ -3,7 +3,7 @@ Test Suite for Per-Alert Sensor Attribution, Streaming Drift Detection, and C-MA
 
 Verifies:
 1. Fast Per-Alert Sensor Attribution: Direction (HIGH/LOW), sigma-deviation, and attribution percentage share.
-2. Streaming Drift Detection & Regime-Shift Flagging: Page-Hinkley / PSI detection, REGIME_SHIFT_DETECTED status, and recalibration advisory.
+2. Streaming Drift Detection & Regime-Shift Flagging: Weighted Page-Hinkley detection, REGIME_SHIFT_DETECTED status, and recalibration advisory.
 3. NASA C-MAPSS Remaining Useful Life (RUL) Module: Dataset loading, piecewise-linear RUL training, RMSE validation, and Health Index computation.
 4. Scope Disclaimers: Validates honest disclaimers distinguishing C-MAPSS turbofan modeling from the compressor twin.
 """
@@ -62,15 +62,15 @@ class TestRULAndAttribution(unittest.TestCase):
 
     def test_02_streaming_drift_detector_and_regime_shift_flag(self):
         """Verify drift detector surfaces REGIME_SHIFT_DETECTED and advisory on sustained setpoint shift."""
-        detector = StreamingDriftDetector(window_size=50, psi_threshold=0.25)
+        detector = StreamingDriftDetector(window_size=50, change_threshold=0.25)
 
         # Feed 30 shifted observations (e.g. constant shifted valve pressure)
         shifted_vector = [0.165, 0.210, 2.12, 0.38, 120.0, 25.5, 230.5, 60.0]
         for _ in range(35):
-            drift_detected, psi_score, advisory = detector.update(shifted_vector)
+            drift_detected, page_hinkley_score, advisory = detector.update(shifted_vector)
 
         self.assertTrue(drift_detected, "Sustained shift must trigger drift detection")
-        self.assertGreaterEqual(psi_score, 0.25)
+        self.assertGreaterEqual(page_hinkley_score, 0.25)
         self.assertIn("recalibration", advisory.lower())
 
         # Test predict_reading with check_drift=True

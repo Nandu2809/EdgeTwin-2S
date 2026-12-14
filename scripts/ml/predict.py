@@ -12,7 +12,7 @@ Preserves the existing trained Random Forest model, calibrated threshold, and st
 3. Per-Alert Sensor Attribution:
    - Direction (HIGH/LOW), sigma-deviation from baseline, and percentage attribution share.
 4. Drift Detection & Regime-Shift Flagging:
-   - Streaming window monitoring with Page-Hinkley & Population Stability Index (PSI).
+   - Streaming window monitoring with a Weighted Page-Hinkley Change-Point Detector.
    - Surfaces REGIME_SHIFT_DETECTED and a recalibration advisory when sustained distribution
      drift occurs without acute fault spikes.
 5. Pre-Warming & Tail-Latency Elimination:
@@ -82,7 +82,7 @@ _trees = [e.tree_ for e in model.estimators_] if hasattr(model, "estimators_") e
 _n_trees = len(_trees) if _trees else 1
 _tree_leaf_probs = (
     [
-        (t.value[:, 0, :] / np.maximum(t.value[:, 0, :].sum(axis=1, keepdims=True), 1e-12)).tolist()
+        t.value[:, 0, :].tolist()
         for t in _trees
     ]
     if _trees is not None
@@ -149,21 +149,23 @@ MIN_VALID_YEAR = 2020
 
 class StreamingDriftDetector:
     """
-    Lightweight streaming distribution drift detector.
-    Tracks rolling feature windows and applies Page-Hinkley and Population Stability Index (PSI).
+    Weighted Page-Hinkley Change-Point Detector.
+    Accumulates departures of weighted standardized sensor shifts from their running mean.
     """
 
-    def __init__(self, window_size: int = 100, psi_threshold: float = 0.25):
+    def __init__(self, window_size: int = 100, change_threshold: float = 0.25):
         self.window_size = window_size
-        self.psi_threshold = psi_threshold
+        self.change_threshold = change_threshold
         self.history: deque = deque(maxlen=window_size)
+        self.count = window_size  # nominal prior with zero standardized shift
+        self.mean = 0.0
         self.cumulative_diff = 0.0
         self.min_cumulative = 0.0
 
     def update(self, feature_values: List[float]) -> Tuple[bool, float, str]:
         """
         Update detector with latest feature observation.
-        Returns: (drift_detected, psi_score, advisory_message)
+        Returns: (drift_detected, page_hinkley_score, advisory_message)
         """
         self.history.append(feature_values)
         # Snapshot safely without coarse global lock (concurrent deque iteration guard)
@@ -171,7 +173,7 @@ class StreamingDriftDetector:
         if len(snapshot) < 20:
             return False, 0.0, "Window accumulating"
 
-        # Calculate Population Stability Index (PSI) proxy on normalized deviations
+        # Calculate standardized departures over the causal rolling window
         recent_arr = np.asarray(snapshot, dtype=np.float64)
         recent_means = np.mean(recent_arr, axis=0)
 
@@ -180,24 +182,53 @@ class StreamingDriftDetector:
         max_shift = float(np.max(z_shifts))
         mean_shift = float(np.mean(z_shifts))
 
-        # Synthetic PSI score proportional to multi-sensor shift
-        psi_score = round(float(mean_shift * 0.30 + max_shift * 0.08), 4)
-        drift_detected = psi_score >= self.psi_threshold or max_shift >= 3.0
+        shift = 0.30 * mean_shift + 0.08 * max_shift
+        self.count += 1
+        self.cumulative_diff += shift - self.mean - 0.05
+        self.min_cumulative = min(self.min_cumulative, self.cumulative_diff)
+        page_hinkley_score = self.cumulative_diff - self.min_cumulative
+        self.mean += (shift - self.mean) / self.count
+        drift_detected = page_hinkley_score >= self.change_threshold
 
         if drift_detected:
             advisory = (
-                f"Sustained operating-regime drift detected (PSI={psi_score:.3f} >= {self.psi_threshold:.2f}, "
+                f"Sustained operating-regime drift detected (Page-Hinkley={page_hinkley_score:.3f} >= {self.change_threshold:.2f}, "
                 f"Max Dev={max_shift:.2f} sigma). Recommend baseline recalibration / centering rather than "
                 "treating as an acute mechanical trip fault."
             )
         else:
             advisory = "Distribution aligned with nominal baseline."
 
-        return drift_detected, psi_score, advisory
+        return drift_detected, page_hinkley_score, advisory
 
 
-# Global drift detector instance for streaming telemetry
-_global_drift_detector = StreamingDriftDetector(window_size=100, psi_threshold=0.25)
+from threading import RLock
+from scripts.ml.causal_ensemble import RecordingState
+
+
+class StreamingAssetMonitor:
+    def __init__(self):
+        self.states = {}
+        self.lock = RLock()
+
+    def reset_asset_state(self, asset_id):
+        with self.lock:
+            self.states.pop(asset_id, None)
+
+    def update(self, asset_id, values, probability, detector):
+        with self.lock:
+            if asset_id not in self.states:
+                self.states[asset_id] = RecordingState(), StreamingDriftDetector()
+            state, local_detector = self.states[asset_id]
+            score = state.update(probability, values[3], values[7], threshold)
+            return score, (detector or local_detector).update(values)
+
+
+_monitor = StreamingAssetMonitor()
+_anonymous_detector = StreamingDriftDetector()
+reset_asset_state = _monitor.reset_asset_state
+
+
 
 
 def compute_sensor_attribution(normalized_input: Dict[str, float]) -> List[Dict[str, Any]]:
@@ -382,6 +413,8 @@ def predict_reading(
     check_drift: bool = False,
     drift_detector: Optional[StreamingDriftDetector] = None,
     reference_timestamp: Optional[Union[datetime, int, float, str]] = None,
+    asset_id: Optional[str] = None,
+    monitor: StreamingAssetMonitor = _monitor,
 ) -> Dict[str, Any]:
     """
     Perform Random Forest inference ONLY when all 8 required features are present.
@@ -461,6 +494,14 @@ def predict_reading(
             probabilities = model.predict_proba(row_arr32)[0]
 
     anomaly_probability = float(probabilities[ANOMALY_INDEX])
+    key = asset_id if asset_id is not None else sensor_reading.get("asset_id")
+    if key is None:
+        # Existing anonymous callers request an independent point observation.
+        drift = (drift_detector or _anonymous_detector).update(vals)
+    else:
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("asset_id must be a non-empty string")
+        anomaly_probability, drift = monitor.update(key, vals, anomaly_probability, drift_detector)
     is_anomaly = anomaly_probability >= threshold
 
     # Compute detailed per-alert sensor attribution
@@ -472,8 +513,7 @@ def predict_reading(
     ]
 
     # Drift and regime-shift monitoring
-    active_detector = drift_detector or _global_drift_detector
-    drift_detected, psi_score, drift_advisory = active_detector.update(vals)
+    drift_detected, page_hinkley_score, drift_advisory = drift
 
     # Regime-drift / operating-regime diagnostic note
     regime_shift_active = drift_detected and (anomaly_probability < 0.85)
@@ -519,7 +559,7 @@ def predict_reading(
         "degraded": False,
         "validation_errors": [],
         "message": "Inference completed successfully using 8-feature Random Forest",
-        "anomaly_probability": round(anomaly_probability, 4),
+        "anomaly_probability": anomaly_probability,
         "threshold": round(threshold, 4),
         "model_version": model_version,
         "top_contributor": top_feature,
@@ -529,7 +569,7 @@ def predict_reading(
         "attribution_summary": attr_summary,
         "regime_note": regime_note,
         "regime_shift_detected": regime_shift_active,
-        "psi_score": psi_score,
+        "page_hinkley_score": page_hinkley_score,
         "recalibration_advisory": drift_advisory if regime_shift_active else None
     }
 
@@ -546,8 +586,9 @@ def warmup(iterations: int = 25) -> None:
         "Voltage": 230.0,
         "Volume Flow RateRMS": 100.0
     }
+    warm_monitor = StreamingAssetMonitor()
     for _ in range(iterations):
-        predict_reading(dummy_input)
+        predict_reading(dummy_input, asset_id="warmup", monitor=warm_monitor)
 
 
 # Warm up at load time
