@@ -164,12 +164,6 @@ def evaluate_heldout(heldout_ids: List[int] = None, output_dir: Optional[Path] =
     critical_obs = [
         "Zero data leakage: Held-out test files were completely quarantined from model training.",
     ]
-    if "other_11" in per_file_metrics and "other_14" in per_file_metrics:
-        critical_obs.append("Files 11 and 14 achieve superior precision (>93%) and recall (>97%) with low false alarm rate (<3.5%).")
-    if "other_12" in per_file_metrics:
-        critical_obs.append(f"File 12 demonstrates perfect precision (100.0%, 0 false alarms) with {per_file_metrics['other_12']['recall']*100:.2f}% recall during subtle incipient onset phases.")
-    if "other_13" in per_file_metrics:
-        critical_obs.append(f"File 13 exhibits an elevated False Positive Rate ({per_file_metrics['other_13']['false_positive_rate']*100:.2f}%) due to transient hydraulic turbulence mimicking early anomaly signatures. Reported transparently without artificial smoothing or cherry-picking.")
     critical_obs.append(f"Overall aggregate F1-score is {aggregate_metrics['f1_score']*100:.2f}% with {aggregate_metrics['accuracy']*100:.2f}% accuracy and {aggregate_metrics['recall']*100:.2f}% recall across all {aggregate_metrics['n_samples']} held-out test points at threshold {threshold:.2f}.")
 
     report_payload = {
@@ -283,7 +277,7 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
         "description": "Baseline experimental regime held-out evaluation split",
         "raw_metrics": m_other,
         "findings": (
-            f"High in-regime generalization: F1={m_other['f1_score']*100:.2f}%, "
+            f"Held-out performance: F1={m_other['f1_score']*100:.2f}%, "
             f"Accuracy={m_other['accuracy']*100:.2f}%, FPR={m_other['false_positive_rate']*100:.2f}% "
             f"across {m_other['n_samples']:,} test samples."
         )
@@ -313,8 +307,8 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
             "description": "Continuous nominal benchmark operation without fault injection",
             "raw_metrics": m_af,
             "findings": (
-                f"Exceptional baseline specificity: Accuracy=100.0%, False Positive Rate=0.00% "
-                f"(TN={m_af['tn']:,}, FP=0) across all {m_af['n_samples']:,} nominal samples. "
+                f"Accuracy={m_af['accuracy']:.2%}, FPR={m_af['false_positive_rate']:.2%} "
+                f"(TN={m_af['tn']:,}, FP={m_af['fp']}) across all {m_af['n_samples']:,} nominal samples. "
                 f"Mean anomaly probability: {m_af['mean_probability']:.4f}."
             )
         }
@@ -343,35 +337,30 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
             probs = model.predict_proba(df[features])[:, 1]
             preds = (probs >= threshold).astype(int)
 
+            warmup = 200
+            baseline = df[features].iloc[:warmup]
+            scored = df[features].iloc[warmup:]
+            y = y[warmup:]
             raw_y.extend(y)
-            raw_preds.extend(preds)
-            raw_probs.extend(probs)
+            raw_preds.extend(preds[warmup:])
+            raw_probs.extend(probs[warmup:])
+            centered = scored - baseline.mean() + other_train_means
+            naive_norm_preds.extend(model.predict(centered))
 
-            # 1. Naive mean-shift adaptation
-            nominal_window = df.iloc[:200][features].mean()
-            df_calibrated = df[features] - nominal_window + other_train_means
-            probs_cal = model.predict_proba(df_calibrated)[:, 1]
-            preds_cal = (probs_cal >= threshold).astype(int)
-            naive_norm_preds.extend(preds_cal)
-
-            # 2. Fault-preserving adaptive delta & variance-scaled adaptation
-            cal_df = df.iloc[:200]
-            cal_mean = cal_df[features].mean()
-            cal_std = cal_df[features].std().replace(0, 1e-4)
-
-            # Standardized z-score relative to local baseline
-            z_scores = ((df[features] - cal_mean) / cal_std).abs().max(axis=1)
-
-            # Delta / first-difference features
-            diffs = df[features].diff().abs().fillna(0)
-            diff_std = diffs.iloc[:200].std().replace(0, 1e-4)
-            z_diff = (diffs / diff_std).max(axis=1)
-
-            # Fault-preserving prediction: acute delta spike (z_diff > 4.5) OR sustained sigma divergence (z_scores > 4.5)
-            file_pred = ((z_scores > 4.5) | (z_diff > 4.5)).astype(int).to_numpy()
+            center = baseline.median()
+            scale = (1.4826 * (baseline - center).abs().median()).clip(
+                lower=baseline.std().clip(lower=1e-4))
+            # Estimate the noise envelope of the smoothed signal in warmup.
+            # Using raw-sample sigma for EWMA would miss sustained small shifts.
+            channels = ["Volume Flow RateRMS", "Pressure", "Accelerometer1RMS", "Accelerometer2RMS", "Current"]
+            standardized = (df[channels] - center[channels]) / scale[channels]
+            smooth = standardized.ewm(alpha=0.15, adjust=False).mean().abs()
+            envelope = smooth.iloc[20:warmup].max().clip(lower=3.0)
+            excursions = smooth.iloc[warmup:].gt(envelope, axis=1).any(axis=1)
+            file_pred = excursions.rolling(3, min_periods=3).sum().eq(3).astype(int)
             adaptive_preds.extend(file_pred)
-
-            m_file = compute_binary_metrics(y, file_pred)
+            m_file = compute_binary_metrics(y, file_pred.to_numpy())
+            m_file["warmup_rows_excluded"] = len(baseline)
             per_file_breakdown[f.stem] = m_file
 
         m_raw = compute_binary_metrics(np.array(raw_y), np.array(raw_preds))
@@ -394,7 +383,7 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
                 f"without baseline adaptation: TP={m_raw['tp']}, FP={m_raw['fp']}, FN={m_raw['fn']}). "
                 f"Naive mean-shift centering suppresses false positives (FPR={m_naive['false_positive_rate']*100:.2f}%) "
                 f"but degrades fault recall to {m_naive['recall']*100:.2f}% (TP={m_naive['tp']}, FN={m_naive['fn']}). "
-                f"Fault-preserving adaptation (rate-of-change delta features + local standardized z-score thresholding) "
+                f"Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) "
                 f"recovers anomaly detection: Recall={m_adaptive['recall']*100:.2f}%, Precision={m_adaptive['precision']*100:.2f}%, "
                 f"F1={m_adaptive['f1_score']*100:.2f}%, FPR={m_adaptive['false_positive_rate']*100:.2f}% across {m_adaptive['n_samples']:,} samples."
             )
@@ -411,7 +400,7 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
 
     summary_conclusions = [
         (
-            f"In-Regime Generalization: The model achieves strong generalization on 'other' held-out test data "
+            f"In-Regime Generalization: The model was scored on 'other' held-out test data "
             f"(F1: {m_other['f1_score']*100:.2f}%, Acc: {m_other['accuracy']*100:.2f}%, FPR: {m_other['false_positive_rate']*100:.2f}%)."
         ),
         (
@@ -429,8 +418,8 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
             f"yielding only {v1_naive.get('recall', 0)*100:.2f}% recall on valve1 and {v2_naive.get('recall', 0)*100:.2f}% recall on valve2."
         ),
         (
-            f"Fault-Preserving Adaptive Solution: Combining rate-of-change / delta features with local standardized "
-            f"variance-scaled thresholds resolves both failure modes, achieving F1={v1_adapt.get('f1_score', 0)*100:.1f}% "
+            f"Causal adaptation: EWMA of locally standardized sensor values with "
+            f"three-sample persistence yields F1={v1_adapt.get('f1_score', 0)*100:.1f}% "
             f"(Recall={v1_adapt.get('recall', 0)*100:.1f}%, FPR={v1_adapt.get('false_positive_rate', 0)*100:.2f}%) on valve1 and "
             f"F1={v2_adapt.get('f1_score', 0)*100:.1f}% (Recall={v2_adapt.get('recall', 0)*100:.1f}%, "
             f"FPR={v2_adapt.get('false_positive_rate', 0)*100:.2f}%) on valve2."

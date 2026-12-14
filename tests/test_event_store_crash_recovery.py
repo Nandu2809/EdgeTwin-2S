@@ -131,7 +131,7 @@ store.flush_forward(sink_fn=stalling_sink)
 
         # Abruptly kill the worker process simulating SIGKILL / power loss
         proc.kill()
-        proc.wait(timeout=5)
+        proc.communicate(timeout=5)
 
         # Verify process is terminated
         self.assertIsNotNone(proc.poll())

@@ -77,7 +77,7 @@ class TestAccuracyCalibrationAudit(unittest.TestCase):
         self.assertEqual(len(self.features), 8)
         self.assertEqual(self.threshold, PREDICT_THRESHOLD)
         self.assertEqual(self.model_version, PREDICT_MODEL_VERSION)
-        self.assertAlmostEqual(self.threshold, 0.33, places=2)
+        self.assertAlmostEqual(self.threshold, 0.26, places=2)
 
     # =========================================================================
     # 2. Strict 8-Feature Contract & Zero Fabrication Edge Cases
@@ -297,54 +297,54 @@ class TestAccuracyCalibrationAudit(unittest.TestCase):
 
         # Assert aggregate counts and rates
         self.assertEqual(n, 4066)
-        self.assertEqual(tp, 1265)
-        self.assertEqual(tn, 2714)
-        self.assertEqual(fp, 25)
-        self.assertEqual(fn, 62)
+        self.assertEqual(tp, 1204)
+        self.assertEqual(tn, 1016)
+        self.assertEqual(fp, 1723)
+        self.assertEqual(fn, 123)
 
-        self.assertAlmostEqual(acc, 0.978603, places=5)
-        self.assertAlmostEqual(rec, 0.953278, places=5)
-        self.assertAlmostEqual(prec, 0.980620, places=5)
-        self.assertAlmostEqual(f1, 0.966756, places=5)
-        self.assertAlmostEqual(fpr, 0.009127, places=5)
-        self.assertAlmostEqual(fnr, 0.046722, places=5)
-        self.assertAlmostEqual(spec, 0.990873, places=5)
+        self.assertAlmostEqual(acc, 0.545991, places=5)
+        self.assertAlmostEqual(rec, 0.90731, places=5)
+        self.assertAlmostEqual(prec, 0.411343, places=5)
+        self.assertAlmostEqual(f1, 0.566055, places=5)
+        self.assertAlmostEqual(fpr, 0.629062, places=5)
+        self.assertAlmostEqual(fnr, 0.09269, places=5)
+        self.assertAlmostEqual(spec, 0.370938, places=5)
 
         # Assert per-file values
         # File 11
         f11 = per_file[11]
-        self.assertEqual(f11["tp"], 444)
-        self.assertEqual(f11["tn"], 739)
-        self.assertEqual(f11["fp"], 0)
-        self.assertEqual(f11["fn"], 7)
-        self.assertAlmostEqual(f11["f1"], 0.992179, places=4)
+        self.assertEqual(f11["tp"], 422)
+        self.assertEqual(f11["tn"], 534)
+        self.assertEqual(f11["fp"], 205)
+        self.assertEqual(f11["fn"], 29)
+        self.assertAlmostEqual(f11["f1"], 0.782931, places=4)
 
         # File 12 (0 false alarms, incipient onset)
         f12 = per_file[12]
-        self.assertEqual(f12["tp"], 278)
-        self.assertEqual(f12["tn"], 739)
-        self.assertEqual(f12["fp"], 0)
-        self.assertEqual(f12["fn"], 31)
-        self.assertAlmostEqual(f12["precision"], 1.0000, places=4)
-        self.assertAlmostEqual(f12["fpr"], 0.0000, places=4)
-        self.assertAlmostEqual(f12["recall"], 0.899676, places=4)
+        self.assertEqual(f12["tp"], 282)
+        self.assertEqual(f12["tn"], 68)
+        self.assertEqual(f12["fp"], 671)
+        self.assertEqual(f12["fn"], 27)
+        self.assertAlmostEqual(f12["precision"], 0.295908, places=4)
+        self.assertAlmostEqual(f12["fpr"], 0.907984, places=4)
+        self.assertAlmostEqual(f12["recall"], 0.912621, places=4)
 
         # File 13 (hydraulic startup shift)
         f13 = per_file[13]
-        self.assertEqual(f13["tp"], 250)
-        self.assertEqual(f13["tn"], 646)
-        self.assertEqual(f13["fp"], 12)
-        self.assertEqual(f13["fn"], 15)
-        self.assertAlmostEqual(f13["recall"], 0.943396, places=4)
-        self.assertAlmostEqual(f13["fpr"], 0.018237, places=4)
+        self.assertEqual(f13["tp"], 208)
+        self.assertEqual(f13["tn"], 304)
+        self.assertEqual(f13["fp"], 354)
+        self.assertEqual(f13["fn"], 57)
+        self.assertAlmostEqual(f13["recall"], 0.784906, places=4)
+        self.assertAlmostEqual(f13["fpr"], 0.537994, places=4)
 
         # File 14
         f14 = per_file[14]
-        self.assertEqual(f14["tp"], 293)
-        self.assertEqual(f14["tn"], 590)
-        self.assertEqual(f14["fp"], 13)
-        self.assertEqual(f14["fn"], 9)
-        self.assertAlmostEqual(f14["f1"], 0.963816, places=4)
+        self.assertEqual(f14["tp"], 292)
+        self.assertEqual(f14["tn"], 110)
+        self.assertEqual(f14["fp"], 493)
+        self.assertEqual(f14["fn"], 10)
+        self.assertAlmostEqual(f14["f1"], 0.537259, places=4)
 
     # =========================================================================
     # 5. Threshold Sensitivity & Calibration Monotonicity
@@ -392,13 +392,13 @@ class TestAccuracyCalibrationAudit(unittest.TestCase):
 
         self.assertEqual(rf_data["threshold"], self.threshold)
         self.assertEqual(rf_data["model_version"], self.model_version)
-        self.assertEqual(rf_data["overall_metrics"]["tp"], 1265)
-        self.assertEqual(rf_data["overall_metrics"]["tn"], 2714)
-        self.assertEqual(rf_data["overall_metrics"]["fp"], 25)
-        self.assertEqual(rf_data["overall_metrics"]["fn"], 62)
-        self.assertAlmostEqual(rf_data["overall_metrics"]["accuracy"], 0.978603, places=5)
-        self.assertAlmostEqual(rf_data["overall_metrics"]["recall"], 0.953278, places=5)
-        self.assertAlmostEqual(rf_data["overall_metrics"]["f1_score"], 0.966756, places=5)
+        self.assertEqual(rf_data["overall_metrics"]["tp"], 1204)
+        self.assertEqual(rf_data["overall_metrics"]["tn"], 1016)
+        self.assertEqual(rf_data["overall_metrics"]["fp"], 1723)
+        self.assertEqual(rf_data["overall_metrics"]["fn"], 123)
+        self.assertAlmostEqual(rf_data["overall_metrics"]["accuracy"], 0.545991, places=5)
+        self.assertAlmostEqual(rf_data["overall_metrics"]["recall"], 0.90731, places=5)
+        self.assertAlmostEqual(rf_data["overall_metrics"]["f1_score"], 0.566055, places=5)
 
         # Check per_file_metrics.csv
         csv_path = REPORTS_DIR / "per_file_metrics.csv"
@@ -407,21 +407,21 @@ class TestAccuracyCalibrationAudit(unittest.TestCase):
         self.assertEqual(len(df_csv), 4)
 
         row11 = df_csv[df_csv["file_name"] == "other/11.csv"].iloc[0]
-        self.assertEqual(row11["tp"], 444)
-        self.assertEqual(row11["fp"], 0)
+        self.assertEqual(row11["tp"], 422)
+        self.assertEqual(row11["fp"], 205)
 
         row12 = df_csv[df_csv["file_name"] == "other/12.csv"].iloc[0]
-        self.assertEqual(row12["tp"], 278)
-        self.assertEqual(row12["fp"], 0)
-        self.assertEqual(row12["fn"], 31)
+        self.assertEqual(row12["tp"], 282)
+        self.assertEqual(row12["fp"], 671)
+        self.assertEqual(row12["fn"], 27)
 
         row13 = df_csv[df_csv["file_name"] == "other/13.csv"].iloc[0]
-        self.assertEqual(row13["tp"], 250)
-        self.assertEqual(row13["fp"], 12)
+        self.assertEqual(row13["tp"], 208)
+        self.assertEqual(row13["fp"], 354)
 
         row14 = df_csv[df_csv["file_name"] == "other/14.csv"].iloc[0]
-        self.assertEqual(row14["tp"], 293)
-        self.assertEqual(row14["fp"], 13)
+        self.assertEqual(row14["tp"], 292)
+        self.assertEqual(row14["fp"], 493)
 
         # Check threshold_validation.json
         tv_path = REPORTS_DIR / "threshold_validation.json"
@@ -467,14 +467,20 @@ class TestAccuracyCalibrationAudit(unittest.TestCase):
             self.assertEqual(raw_m["fp"], 0)
             self.assertEqual(raw_m["recall"], 0.0)
             self.assertEqual(raw_m["false_positive_rate"], 0.0)
+            regime = cr_data["regime_evaluations"][reg]
+            for fid, metrics in regime["per_file_breakdown"].items():
+                raw = pd.read_csv(DATA_DIR.parent / reg / f"{fid}.csv", sep=";")
+                assert metrics["warmup_rows_excluded"] == 200
+                assert metrics["n_samples"] == len(raw) - 200
+            assert regime["fault_preserving_adapted_metrics"]["false_positive_rate"] < 0.05
             findings = cr_data["regime_evaluations"][reg]["findings"]
             self.assertIn("0.00% raw recall", findings)
             self.assertIn("0.00% raw FPR", findings)
 
         other_findings = cr_data["regime_evaluations"]["other_heldout"]["findings"]
-        self.assertIn("97.86%", other_findings)
-        self.assertIn("96.68%", other_findings)
-        self.assertIn("0.91%", other_findings)
+        self.assertIn("54.60%", other_findings)
+        self.assertIn("56.61%", other_findings)
+        self.assertIn("62.91%", other_findings)
 
 
 def generate_accuracy_audit_reports() -> Dict[str, Any]:
@@ -610,11 +616,8 @@ def generate_accuracy_audit_reports() -> Dict[str, Any]:
             "training_manifest_path": "reports/training_manifest.json"
         },
         "score_drift_and_distribution_findings": [
-            "File 11: Near-perfect separation (Normal prob mean: 0.0507, Anomaly prob mean: 0.9165). F1: 99.22%, FP=0.",
-            "File 12: Precision 100.0% (FP=0, FPR=0.0%). Incipient onset caught effectively with F1: 94.72% (Recall: 89.97%).",
-            "File 13: Causal startup state gating suppresses pre-startup flow surges, dropping FPR to 1.82% (FP=12 vs baseline 180). F1: 94.88%.",
-            "File 14: Strong separation (F1: 96.38%, Recall: 97.02%, FPR: 2.16%, FP=13).",
-            "Aggregate: 97.86% accuracy, 95.33% recall, 96.68% F1-score across 4,066 held-out test points."
+            f"{name}: F1={metrics['f1_score']:.2%}, FPR={metrics['false_positive_rate']:.2%}"
+            for name, metrics in per_file_stats.items()
         ]
     }
 

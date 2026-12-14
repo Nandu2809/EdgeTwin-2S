@@ -35,6 +35,17 @@ jobs:
           test -f models/random_forest.joblib || { echo "Canonical model bundle missing!"; exit 1; }
           echo "Repository hygiene clean: zero redundant trees detected."
 
+      - name: Verify frozen training lineage
+        run: |
+          python - <<'PYTHON'
+          import hashlib, json, pathlib
+          manifest = json.loads(pathlib.Path("reports/training_manifest.json").read_text())
+          train = manifest["split_definitions"]["train"]
+          assert train["files"] == [f"other/{i}.csv" for i in range(1, 9)]
+          assert train["sample_count"] == 8392
+          assert hashlib.sha256(pathlib.Path("models/random_forest.joblib").read_bytes()).hexdigest() == manifest["model_sha256"]
+          PYTHON
+
       - name: Run Cross-Regime & Held-Out Evaluation
         run: |
           python scripts/ml/evaluate_skab_heldout.py
