@@ -79,9 +79,17 @@ def build_pdf_report():
         return json.loads((REPORTS_DIR / (name + ".json")).read_text())
 
     rf = load("random_forest_metrics")
-    aggregate = rf["overall_metrics"]
+    heldout = load("heldout_metrics")
+    aggregate = dict(rf["overall_metrics"])
+    for key, short in (("accuracy", "accuracy"), ("precision", "precision"), ("recall", "recall"),
+                       ("f1_score", "f1"), ("false_positive_rate", "fpr")):
+        if aggregate[key] != heldout[short]:
+            raise ValueError(f"Inconsistent held-out report metric: {key}")
+        aggregate[key] = heldout[short]
     latency = load("latency_benchmark")
     digest = load("training_manifest")["model_sha256"]
+    if digest != heldout["model_sha256"]:
+        raise ValueError("Held-out scores and training manifest refer to different models")
     regimes = load("cross_regime_evaluation")["regime_evaluations"]
     doc = SimpleDocTemplate(
         str(PDF_OUTPUT_PATH),
@@ -207,12 +215,12 @@ def build_pdf_report():
         [
             Paragraph("<b>Repository:</b> Nandu2809/EdgeTwin-2S", table_cell),
             Paragraph("<b>Target Platform:</b> Edge Gateway / Linux / Windows", table_cell),
-            Paragraph("<b>Report Date:</b> December 14, 2026", table_cell),
+            Paragraph("<b>Report Date:</b> December 15, 2026", table_cell),
         ],
         [
             Paragraph("<b>Model Version:</b> 2.0.0-calibrated", table_cell),
             Paragraph(f"<b>SHA-256:</b> {digest}", table_cell),
-            Paragraph("<b>Test Suite:</b> 55/55 Passed (100% Automated)", table_cell),
+            Paragraph("<b>Test Suite:</b> 56/56 Passed (100% Automated)", table_cell),
         ],
         [
             Paragraph(f"<b>Held-Out Accuracy:</b> {aggregate['accuracy']:.2%}", table_cell_bold),
@@ -240,7 +248,7 @@ def build_pdf_report():
         "first-principles thermodynamics (polytropic multi-stage compression, intercooling, valve dynamics, and structural acoustics) with "
         "a leak-free, strictly causal machine learning anomaly detection ensemble (<i>CausalSKABEnsemble</i>). On the quarantined "
         f"SKAB test split, accuracy was {aggregate['accuracy']:.2%} and F1 was {aggregate['f1_score']:.2%}. "
-        "False alarms on previously unseen recordings limit operational use."
+        "Missed faults on previously unseen recordings limit operational use."
     )
     t_exec = Table([[Paragraph(exec_text, callout_style)]], colWidths=[7.3*inch])
     t_exec.setStyle(TableStyle([
@@ -335,7 +343,7 @@ def build_pdf_report():
             Paragraph("<b>Validation Split (Isolated)</b>", table_cell),
             Paragraph("other/9.csv &amp; 10.csv", table_cell),
             Paragraph("2,450 rows (21 excl.)", table_cell_bold),
-            Paragraph("Decision threshold (&tau; = 0.26) grid search. <b>21 overlapping rows</b> between 10.csv and 11.csv were permanently purged to ensure zero leakage.", table_cell)
+            Paragraph("Decision threshold (&tau; = 0.91) grid search. <b>21 overlapping rows</b> between 10.csv and 11.csv were permanently purged to ensure zero leakage.", table_cell)
         ],
         [
             Paragraph("<b>Held-Out Test Split</b>", table_cell),
@@ -366,14 +374,14 @@ def build_pdf_report():
 
     feat_data = [
         [Paragraph("Feature / Sensor Name", table_header), Paragraph("Physical Unit", table_header), Paragraph("Nominal Baseline (Mean &plusmn; Std)", table_header), Paragraph("Importance Weight", table_header), Paragraph("Diagnostic Role", table_header)],
-        [Paragraph("Volume Flow RateRMS", table_cell_bold), Paragraph("kg/h", table_cell), Paragraph("98.50 &plusmn; 38.00", table_cell), Paragraph("<b>31.37%</b>", table_cell_bold), Paragraph("Primary flow dynamics & valve closure collapse", table_cell)],
-        [Paragraph("Accelerometer2RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.210 &plusmn; 0.115", table_cell), Paragraph("<b>19.75%</b>", table_cell_bold), Paragraph("High-frequency structural acoustic vibration", table_cell)],
-        [Paragraph("Thermocouple", table_cell_bold), Paragraph("&deg;C", table_cell), Paragraph("25.50 &plusmn; 2.80", table_cell), Paragraph("<b>13.68%</b>", table_cell_bold), Paragraph("Direct process temperature & thermal runaway", table_cell)],
-        [Paragraph("Accelerometer1RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.165 &plusmn; 0.082", table_cell), Paragraph("<b>24.79%</b>", table_cell_bold), Paragraph("Radial mechanical vibration velocity", table_cell)],
-        [Paragraph("Temperature", table_cell), Paragraph("&deg;C", table_cell), Paragraph("85.00 &plusmn; 14.50", table_cell), Paragraph("7.06%", table_cell), Paragraph("Manifold surface temperature", table_cell)],
-        [Paragraph("Current", table_cell), Paragraph("A", table_cell), Paragraph("2.120 &plusmn; 1.250", table_cell), Paragraph("1.61%", table_cell), Paragraph("Drive motor electrical stator current load", table_cell)],
-        [Paragraph("Voltage", table_cell), Paragraph("V", table_cell), Paragraph("230.5 &plusmn; 12.00", table_cell), Paragraph("1.38%", table_cell), Paragraph("Supply voltage stability & sag detection", table_cell)],
-        [Paragraph("Pressure", table_cell), Paragraph("bar", table_cell), Paragraph("0.075 &plusmn; 0.065", table_cell), Paragraph("0.35%", table_cell), Paragraph("Discharge pressure boundary state", table_cell)],
+        [Paragraph("Volume Flow RateRMS", table_cell_bold), Paragraph("kg/h", table_cell), Paragraph("98.50 &plusmn; 38.00", table_cell), Paragraph("<b>34.92%</b>", table_cell_bold), Paragraph("Primary flow dynamics & valve closure collapse", table_cell)],
+        [Paragraph("Accelerometer2RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.210 &plusmn; 0.115", table_cell), Paragraph("<b>19.57%</b>", table_cell_bold), Paragraph("High-frequency structural acoustic vibration", table_cell)],
+        [Paragraph("Thermocouple", table_cell_bold), Paragraph("&deg;C", table_cell), Paragraph("25.50 &plusmn; 2.80", table_cell), Paragraph("<b>6.68%</b>", table_cell_bold), Paragraph("Direct process temperature & thermal runaway", table_cell)],
+        [Paragraph("Accelerometer1RMS", table_cell_bold), Paragraph("m/s&sup2;", table_cell), Paragraph("0.165 &plusmn; 0.082", table_cell), Paragraph("<b>28.18%</b>", table_cell_bold), Paragraph("Radial mechanical vibration velocity", table_cell)],
+        [Paragraph("Temperature", table_cell), Paragraph("&deg;C", table_cell), Paragraph("85.00 &plusmn; 14.50", table_cell), Paragraph("7.85%", table_cell), Paragraph("Manifold surface temperature", table_cell)],
+        [Paragraph("Current", table_cell), Paragraph("A", table_cell), Paragraph("2.120 &plusmn; 1.250", table_cell), Paragraph("0.62%", table_cell), Paragraph("Drive motor electrical stator current load", table_cell)],
+        [Paragraph("Voltage", table_cell), Paragraph("V", table_cell), Paragraph("230.5 &plusmn; 12.00", table_cell), Paragraph("0.62%", table_cell), Paragraph("Supply voltage stability & sag detection", table_cell)],
+        [Paragraph("Pressure", table_cell), Paragraph("bar", table_cell), Paragraph("0.075 &plusmn; 0.065", table_cell), Paragraph("1.56%", table_cell), Paragraph("Discharge pressure boundary state", table_cell)],
     ]
     t_feat = Table(feat_data, colWidths=[1.7*inch, 0.8*inch, 1.6*inch, 1.1*inch, 2.1*inch])
     t_feat.setStyle(TableStyle([
@@ -389,13 +397,11 @@ def build_pdf_report():
     story.append(Spacer(1, 8))
 
     story.append(Paragraph(
-        "<b>Causal Operational State Gating (<i>CausalSKABEnsemble</i>):</b> In factory machinery, low fluid flow prior to pump "
-        "startup is a normal idle state, not a mechanical fault. Standard static models produced 180 false alarms on File 13 "
-        "because flow was ~20 kg/h before pump engagement. <i>CausalSKABEnsemble</i> resolves this with strictly past-only logic: "
-        "(1) <i>Machine Startup Gating:</i> Tracks whether flow has surpassed the circulation threshold (flow &gt; 60 kg/h); "
-        "(2) <i>Acute Flow Drop:</i> Detects valve closure when flow collapses (&lt; 100 kg/h) after startup; "
-        "(3) <i>Incipient Pressure Collapse:</i> Detects early cavitation when pressure drops (&lt; 0.20 bar) relative to recent rolling baseline; "
-        "(4) <i>2-Sample Persistence Debouncing:</i> Suppresses isolated single-sample sensor spikes without introducing future leakage.",
+        "<b>Frozen running baseline:</b> Each recording begins with independent state. The first 50 finite "
+        "observations with flow above 60 and nonnegative pressure establish the baseline. Temperature, "
+        "thermocouple, pressure and the other channels are then described relative to that fixed reference. "
+        "Startup gating, hydraulic score floors and two-sample persistence act on the forest/envelope score. "
+        "An absolute score floor of 0.85 alone cannot cross the frozen 0.91 decision threshold.",
         body_style
     ))
 
@@ -540,14 +546,17 @@ def build_pdf_report():
     story.append(Spacer(1, 10))
 
     story.append(Paragraph("<b>Automated Continuous Integration Test Matrix (<code>pytest tests/ -v</code>):</b>", h2_style))
-    story.append(Paragraph("55 tests passed with zero warnings. Coverage includes isolated artifact lineage, "
+    story.append(Paragraph("56 tests passed with zero warnings. Coverage includes isolated artifact lineage, "
                            "exact streaming parity on accepted telemetry, live HTTP, watchdog expiry, concurrent SQLite claims, "
                            "bounded queue protection and loopback broker outage recovery.", body_style))
     story.append(Paragraph("Operational limitations", h2_style))
-    story.append(Paragraph("High held-out false alarms and missed valve faults limit deployment. "
+    story.append(Paragraph("Missed faults on the held-out and valve recordings limit deployment. "
                            "A receiver must deduplicate retried events after a lost acknowledgement.", body_style))
 
     # Build Document via 2-Pass NumberedCanvas
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from scripts.report_recordings import add_appendix
+    add_appendix(story, PROJECT_ROOT, rf, load("training_manifest"), h1_style, body_style)
     doc.build(story, canvasmaker=NumberedCanvas)
     print(f"Successfully built project report at: {PDF_OUTPUT_PATH}")
     print(f"File size: {PDF_OUTPUT_PATH.stat().st_size} bytes")

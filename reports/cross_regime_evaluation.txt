@@ -3,27 +3,27 @@
 ==============================================================================
 
 Model Version:         2.0.0-calibrated
-Decision Threshold:    0.2600
+Decision Threshold:    0.9100
 
 ------------------------------------------------------------------------------
  REGIME: OTHER (QUARANTINED HELD-OUT 11..14)
 ------------------------------------------------------------------------------
 Description: Baseline experimental regime held-out evaluation split
   Samples: 4,066 (Anom: 1,327, Norm: 2,739)
-  Accuracy: 54.60% | Precision: 41.13% | Recall: 90.73%
-  F1-Score: 56.61% | FPR: 62.91% | Specificity: 37.09%
-  Confusion: TP=1204, TN=1016, FP=1723, FN=123
-  Key Finding: Held-out performance: F1=56.61%, Accuracy=54.60%, FPR=62.91% across 4,066 test samples.
+  Accuracy: 79.22% | Precision: 91.41% | Recall: 40.09%
+  F1-Score: 55.74% | FPR: 1.83% | Specificity: 98.17%
+  Confusion: TP=532, TN=2689, FP=50, FN=795
+  Key Finding: Held-out performance: F1=55.74%, Accuracy=79.22%, FPR=1.83% across 4,066 test samples.
 
 ------------------------------------------------------------------------------
  REGIME: ANOMALY-FREE (CONTINUOUS NOMINAL BENCHMARK)
 ------------------------------------------------------------------------------
 Description: Continuous nominal benchmark operation without fault injection
   Samples: 9,405 (Anom: 0, Norm: 9,405)
-  Accuracy: 100.00% | Precision: 0.00% | Recall: 0.00%
-  F1-Score: 0.00% | FPR: 0.00% | Specificity: 100.00%
-  Confusion: TP=0, TN=9405, FP=0, FN=0
-  Key Finding: Accuracy=100.00%, FPR=0.00% (TN=9,405, FP=0) across all 9,405 nominal samples. Mean anomaly probability: 0.0344.
+  Accuracy: 89.15% | Precision: 0.00% | Recall: 0.00%
+  F1-Score: 0.00% | FPR: 10.85% | Specificity: 89.15%
+  Confusion: TP=0, TN=8385, FP=1020, FN=0
+  Key Finding: Accuracy=89.15%, FPR=10.85% (TN=8,385, FP=1020) across all 9,405 nominal samples. Mean anomaly probability: 0.8215.
 
 ------------------------------------------------------------------------------
  REGIME: VALVE1 (HYDRAULIC THROTTLING OPERATING REGIME)
@@ -34,13 +34,13 @@ Description: Hydraulic setpoint shift with closed/throttled valves (16 benchmark
     Accuracy: 57.83% | Recall: 0.00% | FPR: 0.00% | Precision: 0.00%
     Confusion: TP=0, TN=8651, FP=0, FN=6309
   [NAIVE MEAN-SHIFT ADAPTED EVALUATION]
-    Accuracy: 70.11% | FPR: 0.00% | Recall: 29.13%
-    Confusion: TP=1838, TN=8651, FP=0, FN=4471 (Recall Attenuated)
+    Accuracy: 62.17% | FPR: 0.00% | Recall: 10.30%
+    Confusion: TP=650, TN=8651, FP=0, FN=5659 (Recall Attenuated)
   [FAULT-PRESERVING DELTA / Z-SCORE ADAPTED EVALUATION]
     Accuracy: 82.43% | Precision: 97.35% | Recall: 59.96% | F1: 74.21%
     FPR: 1.19% | Specificity: 98.81%
     Confusion: TP=3783, TN=8548, FP=103, FN=2526
-  Key Finding: Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=6309). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 29.13% (TP=1838, FN=4471). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=59.96%, Precision=97.35%, F1=74.21%, FPR=1.19% across 14,960 samples.
+  Key Finding: Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=6309). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 10.30% (TP=650, FN=5659). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=59.96%, Precision=97.35%, F1=74.21%, FPR=1.19% across 14,960 samples.
 
 ------------------------------------------------------------------------------
  REGIME: VALVE2 (HYDRAULIC THROTTLING OPERATING REGIME)
@@ -51,21 +51,21 @@ Description: Hydraulic setpoint shift with closed/throttled valves (4 benchmark 
     Accuracy: 56.81% | Recall: 0.00% | FPR: 0.00% | Precision: 0.00%
     Confusion: TP=0, TN=1995, FP=0, FN=1517
   [NAIVE MEAN-SHIFT ADAPTED EVALUATION]
-    Accuracy: 60.11% | FPR: 0.00% | Recall: 7.65%
-    Confusion: TP=116, TN=1995, FP=0, FN=1401 (Recall Attenuated)
+    Accuracy: 61.76% | FPR: 0.00% | Recall: 11.47%
+    Confusion: TP=174, TN=1995, FP=0, FN=1343 (Recall Attenuated)
   [FAULT-PRESERVING DELTA / Z-SCORE ADAPTED EVALUATION]
     Accuracy: 79.27% | Precision: 100.00% | Recall: 52.01% | F1: 68.43%
     FPR: 0.00% | Specificity: 100.00%
     Confusion: TP=789, TN=1995, FP=0, FN=728
-  Key Finding: Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=1517). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 7.65% (TP=116, FN=1401). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=52.01%, Precision=100.00%, F1=68.43%, FPR=0.00% across 3,512 samples.
+  Key Finding: Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=1517). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 11.47% (TP=174, FN=1343). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=52.01%, Precision=100.00%, F1=68.43%, FPR=0.00% across 3,512 samples.
 
 ==============================================================================
  ENGINEERING & SCOPE HONESTY SUMMARY:
 ==============================================================================
- * In-Regime Generalization: The model was scored on 'other' held-out test data (F1: 56.61%, Acc: 54.60%, FPR: 62.91%).
- * Steady-State Specificity: Zero false alarms across 9,405 samples on 'anomaly-free' (FPR: 0.00%, Accuracy: 100.0%).
+ * In-Regime Generalization: The model was scored on 'other' held-out test data (F1: 55.74%, Acc: 79.22%, FPR: 1.83%).
+ * Steady-State Specificity: Measured false alarms across 9,405 samples on 'anomaly-free' (FPR: 10.85%, Accuracy: 89.2%).
  * Cross-Regime Shift Honesty: Without baseline adaptation, the causal single-regime model yields 0.00% raw recall / 0.00% raw FPR on valve1 and 0.00% raw recall / 0.00% raw FPR on valve2 (all shifted rows predicted normal without baseline adaptation).
- * Naive Centering Pitfall: Naive mean subtraction attenuates fault signatures along with the baseline shift, yielding only 29.13% recall on valve1 and 7.65% recall on valve2.
+ * Naive Centering Pitfall: Naive mean subtraction attenuates fault signatures along with the baseline shift, yielding only 10.30% recall on valve1 and 11.47% recall on valve2.
  * Causal adaptation: EWMA of locally standardized sensor values with three-sample persistence yields F1=74.2% (Recall=60.0%, FPR=1.19%) on valve1 and F1=68.4% (Recall=52.0%, FPR=0.00%) on valve2.
 
 ==============================================================================

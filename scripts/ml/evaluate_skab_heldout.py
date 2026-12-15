@@ -25,6 +25,7 @@ Enforces:
 
 import sys
 from pathlib import Path
+import hashlib
 import json
 import argparse
 import joblib
@@ -186,6 +187,7 @@ def evaluate_heldout(heldout_ids: List[int] = None, output_dir: Optional[Path] =
     # Update reports/heldout_metrics.json for backward compatibility
     out_compat = target_reports_dir / "heldout_metrics.json"
     compat_data = {
+        "model_sha256": hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest(),
         "threshold": threshold,
         "accuracy": aggregate_metrics["accuracy"],
         "precision": aggregate_metrics["precision"],
@@ -404,7 +406,7 @@ def evaluate_cross_regime(output_dir: Optional[Path] = None) -> Dict[str, Any]:
             f"(F1: {m_other['f1_score']*100:.2f}%, Acc: {m_other['accuracy']*100:.2f}%, FPR: {m_other['false_positive_rate']*100:.2f}%)."
         ),
         (
-            f"Steady-State Specificity: Zero false alarms across {af_raw.get('n_samples', 0):,} samples on 'anomaly-free' "
+            f"Steady-State Specificity: Measured false alarms across {af_raw.get('n_samples', 0):,} samples on 'anomaly-free' "
             f"(FPR: {af_raw.get('false_positive_rate', 0)*100:.2f}%, Accuracy: {af_raw.get('accuracy', 0)*100:.1f}%)."
         ),
         (

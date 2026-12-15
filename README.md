@@ -161,17 +161,19 @@ python scripts/ml/train_and_evaluate_skab.py
 - **Validation Group**: other/9.csv and other/10.csv (2,471 raw samples; 2,450 isolated samples).
   * **21-Row Overlap Exclusion**: The last 21 observations of other/10.csv (2020-02-08 18:10:42 to 18:11:02) duplicate the beginning of held-out test file other/11.csv. These 21 duplicate rows are excluded from the isolated validation partition to enforce strictly zero leakage across all partition pairs (Train vs Val = 0, Train vs Test = 0, Val vs Test = 0).
 - **Held-Out Test Group**: other/11.csv, 12.csv, 13.csv, 14.csv (4,066 samples total, completely quarantined).
-The frozen threshold is **0.26**. Three of the 1,463 nominal validation samples triggered an alarm (0.2051% FPR). Model SHA-256 is `a6deb3009a65e3a46c3a7c660ea1fe9f9b3342daa6bb40272cdeecbef41d6fc4`.
+Each recording uses an independent 50-sample running baseline. The forest sees deviations, standardized deviations, their absolute values, prior ten-sample mean deviations and standard deviations, first differences, and pressure divided by flow. The validation-selected detector combines the forest with a sustained-deviation score scaled by the 99th percentile of nominal training features.
+
+The frozen threshold is **0.91**. One of the 1,463 nominal validation samples triggered an alarm (0.0684% FPR). Model SHA-256 is `d780588076c5ef511bcddb208ac18d723197ab8ccf17b061800e2a9fefeaeb60`.
 
 | Recording | Scored rows | Accuracy | Precision | Recall | F1 | FPR |
 |---|---:|---:|---:|---:|---:|---:|
-| other_11 | 1190 | 80.34% | 67.30% | 93.57% | 78.29% | 27.74% |
-| other_12 | 1048 | 33.40% | 29.59% | 91.26% | 44.69% | 90.80% |
-| other_13 | 923 | 55.47% | 37.01% | 78.49% | 50.30% | 53.80% |
-| other_14 | 905 | 44.42% | 37.20% | 96.69% | 53.73% | 81.76% |
-| Aggregate | 4066 | 54.60% | 41.13% | 90.73% | 56.61% | 62.91% |
+| other_11 | 1190 | 62.10% | 0.00% | 0.00% | 0.00% | 0.00% |
+| other_12 | 1048 | 92.65% | 100.00% | 75.08% | 85.77% | 0.00% |
+| other_13 | 923 | 72.91% | 64.71% | 12.45% | 20.89% | 2.74% |
+| other_14 | 905 | 92.60% | 89.30% | 88.41% | 88.85% | 5.31% |
+| Aggregate | 4066 | 79.22% | 91.41% | 40.09% | 55.74% | 1.83% |
 
-The clean model generated 1,723 false positives on 2,739 nominal held-out rows. The validation bound did not transfer to these recordings.
+Held-out false alarms fell from 1,723 to 50. The detector missed 795 of 1,327 labelled anomaly samples, including all 451 in file 11. Accuracy remains below the 94% acceptance target.
 
 ### Cross-regime replay
 
@@ -252,7 +254,7 @@ Full execution trace recorded in [reports/offline_outage_resilience_report.json]
 
 ## Automated Verification & Test Instructions
 
-**Verified suite:** 55 tests passed with zero warnings on Python 3.12 (49 existing tests plus six regressions).
+**Verified suite:** 56 tests passed with zero warnings on Python 3.12 (49 existing tests plus seven regressions).
 
 Every test in this repository is **assertion-based** and exits with status `0` upon full pass or non-zero (`1`) upon any failure.
 
