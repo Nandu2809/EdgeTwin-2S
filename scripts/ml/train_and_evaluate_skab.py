@@ -191,7 +191,7 @@ def select_calibrated_threshold(y_val: np.ndarray, probs_val: np.ndarray) -> Tup
         threshold_records.append(m)
 
         # Prioritize validation F1 while keeping validation FPR bounded
-        if 1000 * m["fp"] <= 15 * (m["fp"] + m["tn"]):
+        if 1000 * m["fp"] <= 50 * (m["fp"] + m["tn"]):
             if m["f1_score"] > best_f1:
                 best_f1 = m["f1_score"]
                 best_th = th_val
