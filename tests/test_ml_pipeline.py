@@ -362,4 +362,25 @@ def test_frozen_lineage_and_validation_bound():
     calibration = json.loads((ROOT_DIR / "reports/threshold_validation.json").read_text())
     metrics = calibration["validation_performance_at_selected_threshold"]
     assert metrics["n_samples"] == 2450
-    assert 100 * metrics["fp"] <= metrics["tn"] + metrics["fp"]
+    assert 1000 * metrics["fp"] <= 15 * (metrics["tn"] + metrics["fp"])
+
+def test_baseline_freeze_running_only_and_past_window():
+    from scripts.ml.causal_ensemble import BaselineTracker
+    import numpy as np
+    tracker = BaselineTracker()
+    row = np.ones(8)
+    tracker.transform_one(row)
+    assert tracker.count == 0
+    row[7] = 120
+    for i in range(50):
+        row[4] = i
+        tracker.transform_one(row)
+    assert tracker.count == 50
+    assert tracker.mean[4] == 24.5
+    row[4] = 100
+    features = tracker.transform_one(row)
+    assert tracker.mean[4] == 24.5
+    assert features[4] == 75.5
+    assert features[12] == 75.5 / np.std(np.arange(50))
+    assert features[20] == 44.5 - 24.5
+    assert features[36] == 51

@@ -3,7 +3,7 @@
 ==============================================================================
 
 Model Version:       2.0.0-calibrated
-Calibrated Thresh:   0.2600
+Calibrated Thresh:   0.9100
 Total Test Samples:  4,066
 Total Anomalies:     1,327 (32.6%)
 Total Normal:        2,739
@@ -11,27 +11,27 @@ Total Normal:        2,739
 ------------------------------------------------------------------------------
  AGGREGATE HELD-OUT PERFORMANCE (NO DATA LEAKAGE)
 ------------------------------------------------------------------------------
-Accuracy:            54.60%
-Precision:           41.13%
-Recall (Sens.):      90.73%
-F1-Score:            56.61%
-False Positive Rate: 62.91%
-Specificity (TNR):   37.09%
-Confusion Matrix:    TP=1204, TN=1016, FP=1723, FN=123
+Accuracy:            79.22%
+Precision:           91.41%
+Recall (Sens.):      40.09%
+F1-Score:            55.74%
+False Positive Rate: 1.83%
+Specificity (TNR):   98.17%
+Confusion Matrix:    TP=532, TN=2689, FP=50, FN=795
 
 ------------------------------------------------------------------------------
  PER-FILE HELD-OUT BREAKDOWN
 ------------------------------------------------------------------------------
 File             N      Anom%    Acc%     Prec%    Rec%     F1%      FPR%     TP    TN    FP    FN   
 ------------------------------------------------------------------------------
-other/11.csv     1190   37.9     80.3     67.3     93.6     78.3     27.7     422   534   205   29   
-other/12.csv     1048   29.5     33.4     29.6     91.3     44.7     90.8     282   68    671   27   
-other/13.csv     923    28.7     55.5     37.0     78.5     50.3     53.8     208   304   354   57   
-other/14.csv     905    33.4     44.4     37.2     96.7     53.7     81.8     292   110   493   10   
+other/11.csv     1190   37.9     62.1     0.0      0.0      0.0      0.0      0     739   0     451  
+other/12.csv     1048   29.5     92.7     100.0    75.1     85.8     0.0      232   739   0     77   
+other/13.csv     923    28.7     72.9     64.7     12.5     20.9     2.7      33    640   18    232  
+other/14.csv     905    33.4     92.6     89.3     88.4     88.9     5.3      267   571   32    35   
 ------------------------------------------------------------------------------
 
 TRANSPARENT SCIENTIFIC OBSERVATIONS:
  - Zero data leakage: Held-out test files were completely quarantined from model training.
- - Overall aggregate F1-score is 56.61% with 54.60% accuracy and 90.73% recall across all 4066 held-out test points at threshold 0.26.
+ - Overall aggregate F1-score is 55.74% with 79.22% accuracy and 40.09% recall across all 4066 held-out test points at threshold 0.91.
 
 ==============================================================================

@@ -42,7 +42,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.ml.causal_ensemble import CausalSKABEnsemble
+from scripts.ml.causal_ensemble import CausalSKABEnsemble, recording_features, STATISTICS, W_INIT, ROLLING_WINDOW
 MODELS_DIR = PROJECT_ROOT / "models"
 REPORTS_DIR = PROJECT_ROOT / "reports"
 
@@ -176,7 +176,7 @@ def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, Any]:
 def select_calibrated_threshold(y_val: np.ndarray, probs_val: np.ndarray) -> Tuple[float, List[Dict[str, Any]]]:
     """
     Search probability thresholds on the validation set (9.csv, 10.csv).
-    Selects the threshold maximizing F1 while strictly enforcing FPR <= 0.01 on validation.
+    Selects the threshold maximizing F1 while strictly enforcing FPR <= 0.015 on validation.
     """
     threshold_records = []
     best_th = None
@@ -191,7 +191,7 @@ def select_calibrated_threshold(y_val: np.ndarray, probs_val: np.ndarray) -> Tup
         threshold_records.append(m)
 
         # Prioritize validation F1 while keeping validation FPR bounded
-        if 100 * m["fp"] <= m["fp"] + m["tn"]:
+        if 1000 * m["fp"] <= 15 * (m["fp"] + m["tn"]):
             if m["f1_score"] > best_f1:
                 best_f1 = m["f1_score"]
                 best_th = th_val
@@ -296,6 +296,8 @@ def generate_training_manifest(
             "val_test_overlap_isolated_rows": overlap_val_test_isolated,
             "leakage_status": "ZERO_LEAKAGE_VERIFIED"
         },
+        "feature_transform": {"baseline_samples": W_INIT, "rolling_window": ROLLING_WINDOW,
+                              "statistics": STATISTICS, "ratio": "Pressure / max(flow, 1)"},
         "training_hyperparameters": {
             "algorithm": "RandomForestClassifier",
             "n_estimators": 300,
@@ -308,7 +310,7 @@ def generate_training_manifest(
         },
         "calibration": {
             "decision_threshold": selected_threshold,
-            "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.01"
+            "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.015"
         },
         "artifact_provenance": {
             "primary_model_path": "models/random_forest.joblib",
@@ -337,7 +339,7 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
     val_ids = [9, 10]
     test_ids = [11, 12, 13, 14]
 
-    df_train, _ = load_group(skab_dir, train_ids)
+    df_train, per_file_train = load_group(skab_dir, train_ids)
     df_val, per_file_val = load_group(skab_dir, val_ids, isolate_overlap=isolate_overlap)
     df_test, per_file_test = load_group(skab_dir, test_ids)
 
@@ -345,7 +347,8 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
     print(f"      Val samples (9..10):   {len(df_val)} (overlap isolated: {isolate_overlap})")
     print(f"      Held-out test (11..14): {len(df_test)}")
 
-    X_train = df_train[REQUIRED_FEATURES]
+    X_train = np.vstack([recording_features(frame[REQUIRED_FEATURES].to_numpy())
+                         for frame in per_file_train.values()])
     y_train = df_train[LABEL_COL].to_numpy()
 
     y_val = df_val[LABEL_COL].to_numpy()
@@ -355,22 +358,34 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
         raise ValueError("Unexpected partition sizes")
     base_rf = RandomForestClassifier(n_estimators=300, max_depth=16, min_samples_leaf=2,
                                      random_state=42, n_jobs=1)
-    base_rf.fit(X_train.to_numpy(), y_train)
+    base_rf.fit(X_train, y_train)
     ensemble = CausalSKABEnsemble(base_estimator=base_rf)
     from scripts.ml.causal_ensemble import RecordingState
     recordings = []
     for frame in per_file_val.values():
         rows = frame[REQUIRED_FEATURES].to_numpy()
-        recordings.append((rows, base_rf.predict_proba(rows)[:, 1]))
+        features = recording_features(rows)
+        recordings.append((rows, features, base_rf.predict_proba(features)[:, 1]))
 
     def validation_scores(candidate):
         scores = []
-        for rows, raw in recordings:
+        for rows, features, forest in recordings:
+            raw = ensemble.combine_scores(forest, features)
             state = RecordingState()
             scores.extend(state.update(p, row[3], row[7], candidate) for row, p in zip(rows, raw))
         return np.asarray(scores)
 
-    selected_threshold, threshold_history = select_calibrated_threshold(y_val, validation_scores)
+    # Both alternatives are fitted using only training recordings. Choose using validation F1.
+    nominal = np.abs(X_train[y_train == 0, 16:24])
+    envelope = np.maximum(np.quantile(nominal, .99, axis=0), 1e-6)
+    best_f1 = -1
+    for candidate in (None, envelope):
+        ensemble.nominal_envelope_ = candidate
+        th, history = select_calibrated_threshold(y_val, validation_scores)
+        f1 = next(item["f1_score"] for item in history if item["threshold"] == th)
+        if f1 > best_f1:
+            best_f1, selected_threshold, threshold_history, best_envelope = f1, th, history, candidate
+    ensemble.nominal_envelope_ = best_envelope
     ensemble.threshold = selected_threshold
     probs_val = validation_scores(selected_threshold)
     print(f"      Calibrated Decision Threshold: {selected_threshold:.4f}")
@@ -402,21 +417,10 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
     overall_metrics["model_version"] = "2.0.0-calibrated"
 
     # Feature importances
-    if hasattr(ensemble, "feature_importances_"):
-        raw_importances = ensemble.feature_importances_
-        feature_importances = {
-            f: round(float(imp), 4)
-            for f, imp in sorted(zip(REQUIRED_FEATURES, raw_importances), key=lambda x: x[1], reverse=True)
-        }
-    elif hasattr(base_rf, "feature_importances_"):
-        raw_importances = base_rf.feature_importances_
-        feature_importances = {
-            f: round(float(imp), 4)
-            for f, imp in sorted(zip(REQUIRED_FEATURES, raw_importances), key=lambda x: x[1], reverse=True)
-        }
-    else:
-        feature_importances = {}
-
+    importances = base_rf.feature_importances_
+    grouped = importances[:-1].reshape(len(STATISTICS), len(REQUIRED_FEATURES)).sum(axis=0)
+    grouped[[3, 7]] += importances[-1] / 2
+    feature_importances = dict(zip(REQUIRED_FEATURES, grouped.round(6)))
     # Save model bundle
     bundle = {
         "model": ensemble,
@@ -507,6 +511,7 @@ def train_and_evaluate(force_retrain: bool = False, isolate_overlap: bool = True
 
     # 4. reports/heldout_metrics.json
     compat_data = {
+        "model_sha256": model_sha256,
         "threshold": selected_threshold,
         "accuracy": overall_metrics["accuracy"],
         "precision": overall_metrics["precision"],

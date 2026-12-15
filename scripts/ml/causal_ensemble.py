@@ -28,6 +28,49 @@ RAW_FEATURES = [
 ]
 
 
+W_INIT = 50
+ROLLING_WINDOW = 10
+EPS = 1e-6
+STATISTICS = ("deviation", "z", "previous_mean_deviation", "previous_std", "delta", "absolute_z")
+
+
+class BaselineTracker:
+    """One recording. Freeze Welford population moments after 50 running samples."""
+    def __init__(self):
+        self.count = 0
+        self.mean = np.zeros(len(RAW_FEATURES))
+        self.m2 = np.zeros(len(RAW_FEATURES))
+        self.history = deque(maxlen=ROLLING_WINDOW)
+
+    def transform_one(self, values):
+        x = np.asarray(values, dtype=np.float64)
+        if x.shape != self.mean.shape or not np.isfinite(x).all():
+            raise ValueError("Expected eight finite sensor readings")
+        if self.count < W_INIT and x[7] > 60 and x[3] >= 0:
+            self.count += 1
+            change = x - self.mean
+            self.mean += change / self.count
+            self.m2 += change * (x - self.mean)
+        center = self.mean if self.count else x
+        deviation = x - center
+        scale = np.sqrt(np.maximum(self.m2, 0) / max(1, self.count))
+        z = deviation / np.maximum(scale, EPS)
+        if self.history:
+            past = np.asarray(self.history)
+            rolling = past.mean(axis=0) - center
+            spread = past.std(axis=0)
+            delta = x - past[-1]
+        else:
+            rolling = spread = delta = np.zeros_like(x)
+        self.history.append(x.copy())
+        return np.concatenate((deviation, z, rolling, spread, delta, abs(z), [x[3] / max(x[7], 1.)]))
+
+
+def recording_features(rows):
+    tracker = BaselineTracker()
+    return np.stack([tracker.transform_one(row) for row in rows])
+
+
 class RecordingState:
     """Causal state for one uninterrupted recording."""
     def __init__(self):
@@ -77,12 +120,21 @@ class CausalSKABEnsemble(BaseEstimator, ClassifierMixin):
 
     def fit(self, X, y):
         if self.base_estimator is not None and hasattr(self.base_estimator, "fit"):
-            self.base_estimator.fit(X, y)
+            self.base_estimator.fit(recording_features(np.asarray(X)), y)
         return self
+
+    def combine_scores(self, forest, features):
+        """Bounded anomaly score from the largest sustained nominal-envelope departure."""
+        scale = getattr(self, "nominal_envelope_", None)
+        if scale is None:
+            return forest
+        ratio = np.max(np.abs(features[..., 16:24]) / scale, axis=-1)
+        return np.maximum(forest, ratio / (1 + ratio))
 
     def predict_proba(self, X):
         rows = np.asarray(X[RAW_FEATURES] if hasattr(X, "columns") else X)
-        raw = self.base_estimator.predict_proba(rows)[:, 1]
+        features = recording_features(rows)
+        raw = self.combine_scores(self.base_estimator.predict_proba(features)[:, 1], features)
         state = RecordingState()
         scores = np.array([state.update(p, row[3], row[7], self.threshold)
                            for p, row in zip(raw, rows)])

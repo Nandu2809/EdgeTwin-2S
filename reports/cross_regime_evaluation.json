@@ -1,8 +1,8 @@
 {
   "report_name": "EdgeSentinel SKAB Cross-Regime Generalization & Regime Handling Audit",
-  "timestamp": "2026-12-14T18:14:04.268709",
+  "timestamp": "2026-12-15T04:16:29.214171",
   "model_version": "2.0.0-calibrated",
-  "decision_threshold": 0.26,
+  "decision_threshold": 0.91,
   "regime_evaluations": {
     "other_heldout": {
       "regime_name": "other (quarantined held-out 11..14)",
@@ -12,17 +12,17 @@
         "n_anomalies": 1327,
         "n_normal": 2739,
         "anomaly_ratio": 0.3264,
-        "tp": 1204,
-        "tn": 1016,
-        "fp": 1723,
-        "fn": 123,
-        "accuracy": 0.545991,
-        "precision": 0.411343,
-        "recall": 0.90731,
-        "f1_score": 0.566055,
-        "false_positive_rate": 0.629062,
-        "specificity": 0.370938,
-        "threshold_used": 0.26,
+        "tp": 532,
+        "tn": 2689,
+        "fp": 50,
+        "fn": 795,
+        "accuracy": 0.792179,
+        "precision": 0.914089,
+        "recall": 0.400904,
+        "f1_score": 0.55736,
+        "false_positive_rate": 0.018255,
+        "specificity": 0.981745,
+        "threshold_used": 0.91,
         "model_version": "2.0.0-calibrated",
         "model_features": [
           "Accelerometer1RMS",
@@ -35,14 +35,14 @@
           "Volume Flow RateRMS"
         ],
         "feature_importances": {
-          "Volume Flow RateRMS": 0.3137,
-          "Accelerometer1RMS": 0.2479,
-          "Accelerometer2RMS": 0.1975,
-          "Thermocouple": 0.1368,
-          "Temperature": 0.0706,
-          "Current": 0.0161,
-          "Voltage": 0.0138,
-          "Pressure": 0.0035
+          "Accelerometer1RMS": 0.281807,
+          "Accelerometer2RMS": 0.19568,
+          "Current": 0.006188,
+          "Pressure": 0.015624,
+          "Temperature": 0.078525,
+          "Thermocouple": 0.066843,
+          "Voltage": 0.006169,
+          "Volume Flow RateRMS": 0.349165
         },
         "data_split": {
           "training_group": "other/1.csv through other/8.csv (unseen during this test)",
@@ -55,7 +55,7 @@
           ]
         }
       },
-      "findings": "Held-out performance: F1=56.61%, Accuracy=54.60%, FPR=62.91% across 4,066 test samples."
+      "findings": "Held-out performance: F1=55.74%, Accuracy=79.22%, FPR=1.83% across 4,066 test samples."
     },
     "anomaly_free": {
       "regime_name": "anomaly-free (continuous nominal benchmark)",
@@ -66,19 +66,19 @@
         "n_normal": 9405,
         "anomaly_ratio": 0.0,
         "tp": 0,
-        "tn": 9405,
-        "fp": 0,
+        "tn": 8385,
+        "fp": 1020,
         "fn": 0,
-        "accuracy": 1.0,
+        "accuracy": 0.891547,
         "precision": 0.0,
         "recall": 0.0,
         "f1_score": 0.0,
-        "false_positive_rate": 0.0,
-        "specificity": 1.0,
-        "mean_probability": 0.0344,
-        "p95_probability": 0.1256
+        "false_positive_rate": 0.108453,
+        "specificity": 0.891547,
+        "mean_probability": 0.8215,
+        "p95_probability": 0.9107
       },
-      "findings": "Accuracy=100.00%, FPR=0.00% (TN=9,405, FP=0) across all 9,405 nominal samples. Mean anomaly probability: 0.0344."
+      "findings": "Accuracy=89.15%, FPR=10.85% (TN=8,385, FP=1020) across all 9,405 nominal samples. Mean anomaly probability: 0.8215."
     },
     "valve1": {
       "regime_name": "valve1 (hydraulic throttling operating regime)",
@@ -98,7 +98,7 @@
         "f1_score": 0.0,
         "false_positive_rate": 0.0,
         "specificity": 1.0,
-        "mean_probability": 0.15
+        "mean_probability": 0.1498
       },
       "regime_aware_adapted_metrics": {
         "n_samples": 14960,
@@ -121,14 +121,14 @@
         "n_anomalies": 6309,
         "n_normal": 8651,
         "anomaly_ratio": 0.4217,
-        "tp": 1838,
+        "tp": 650,
         "tn": 8651,
         "fp": 0,
-        "fn": 4471,
-        "accuracy": 0.701136,
+        "fn": 5659,
+        "accuracy": 0.621725,
         "precision": 1.0,
-        "recall": 0.29133,
-        "f1_score": 0.451209,
+        "recall": 0.103027,
+        "f1_score": 0.186808,
         "false_positive_rate": 0.0,
         "specificity": 1.0
       },
@@ -422,7 +422,7 @@
           "warmup_rows_excluded": 200
         }
       },
-      "findings": "Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=6309). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 29.13% (TP=1838, FN=4471). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=59.96%, Precision=97.35%, F1=74.21%, FPR=1.19% across 14,960 samples."
+      "findings": "Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=6309). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 10.30% (TP=650, FN=5659). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=59.96%, Precision=97.35%, F1=74.21%, FPR=1.19% across 14,960 samples."
     },
     "valve2": {
       "regime_name": "valve2 (hydraulic throttling operating regime)",
@@ -442,7 +442,7 @@
         "f1_score": 0.0,
         "false_positive_rate": 0.0,
         "specificity": 1.0,
-        "mean_probability": 0.15
+        "mean_probability": 0.1498
       },
       "regime_aware_adapted_metrics": {
         "n_samples": 3512,
@@ -465,14 +465,14 @@
         "n_anomalies": 1517,
         "n_normal": 1995,
         "anomaly_ratio": 0.4319,
-        "tp": 116,
+        "tp": 174,
         "tn": 1995,
         "fp": 0,
-        "fn": 1401,
-        "accuracy": 0.601082,
+        "fn": 1343,
+        "accuracy": 0.617597,
         "precision": 1.0,
-        "recall": 0.076467,
-        "f1_score": 0.14207,
+        "recall": 0.1147,
+        "f1_score": 0.205795,
         "false_positive_rate": 0.0,
         "specificity": 1.0
       },
@@ -562,14 +562,14 @@
           "warmup_rows_excluded": 200
         }
       },
-      "findings": "Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=1517). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 7.65% (TP=116, FN=1401). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=52.01%, Precision=100.00%, F1=68.43%, FPR=0.00% across 3,512 samples."
+      "findings": "Raw unadapted evaluation yields 0.00% raw recall and 0.00% raw FPR (all shifted rows predicted normal without baseline adaptation: TP=0, FP=0, FN=1517). Naive mean-shift centering suppresses false positives (FPR=0.00%) but degrades fault recall to 11.47% (TP=174, FN=1343). Fault-preserving adaptation (MAD-normalized EWMA with three-sample persistence) recovers anomaly detection: Recall=52.01%, Precision=100.00%, F1=68.43%, FPR=0.00% across 3,512 samples."
     }
   },
   "engineering_conclusions": [
-    "In-Regime Generalization: The model was scored on 'other' held-out test data (F1: 56.61%, Acc: 54.60%, FPR: 62.91%).",
-    "Steady-State Specificity: Zero false alarms across 9,405 samples on 'anomaly-free' (FPR: 0.00%, Accuracy: 100.0%).",
+    "In-Regime Generalization: The model was scored on 'other' held-out test data (F1: 55.74%, Acc: 79.22%, FPR: 1.83%).",
+    "Steady-State Specificity: Measured false alarms across 9,405 samples on 'anomaly-free' (FPR: 10.85%, Accuracy: 89.2%).",
     "Cross-Regime Shift Honesty: Without baseline adaptation, the causal single-regime model yields 0.00% raw recall / 0.00% raw FPR on valve1 and 0.00% raw recall / 0.00% raw FPR on valve2 (all shifted rows predicted normal without baseline adaptation).",
-    "Naive Centering Pitfall: Naive mean subtraction attenuates fault signatures along with the baseline shift, yielding only 29.13% recall on valve1 and 7.65% recall on valve2.",
+    "Naive Centering Pitfall: Naive mean subtraction attenuates fault signatures along with the baseline shift, yielding only 10.30% recall on valve1 and 11.47% recall on valve2.",
     "Causal adaptation: EWMA of locally standardized sensor values with three-sample persistence yields F1=74.2% (Recall=60.0%, FPR=1.19%) on valve1 and F1=68.4% (Recall=52.0%, FPR=0.00%) on valve2."
   ]
 }

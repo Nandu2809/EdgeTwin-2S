@@ -44,7 +44,12 @@ class TestRULAndAttribution(unittest.TestCase):
             "Volume Flow RateRMS": 135.0
         }
 
-        res = predict_reading(reading)
+        nominal = dict(reading, Temperature=85., Thermocouple=25.5,
+                       Accelerometer1RMS=.165, Accelerometer2RMS=.210)
+        for _ in range(50):
+            predict_reading(nominal, asset_id="attribution")
+        for _ in range(12):
+            res = predict_reading(reading, asset_id="attribution")
         self.assertEqual(res["status"], "ANOMALY")
         self.assertIn("sensor_attribution", res)
         self.assertIsInstance(res["sensor_attribution"], list)

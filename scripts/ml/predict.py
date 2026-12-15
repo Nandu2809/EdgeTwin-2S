@@ -203,7 +203,15 @@ class StreamingDriftDetector:
 
 
 from threading import RLock
-from scripts.ml.causal_ensemble import RecordingState
+from scripts.ml.causal_ensemble import RecordingState, BaselineTracker
+
+
+def _forest_probability(features):
+    row = np.asarray([features], dtype=np.float32)
+    total = 0.
+    for tree, table in zip(_trees, _tree_leaf_probs):
+        total += table[int(tree.apply(row)[0])][ANOMALY_INDEX]
+    return float(model.combine_scores(total / _n_trees, features))
 
 
 class StreamingAssetMonitor:
@@ -215,11 +223,12 @@ class StreamingAssetMonitor:
         with self.lock:
             self.states.pop(asset_id, None)
 
-    def update(self, asset_id, values, probability, detector):
+    def update(self, asset_id, values, detector):
         with self.lock:
             if asset_id not in self.states:
-                self.states[asset_id] = RecordingState(), StreamingDriftDetector()
-            state, local_detector = self.states[asset_id]
+                self.states[asset_id] = BaselineTracker(), RecordingState(), StreamingDriftDetector()
+            tracker, state, local_detector = self.states[asset_id]
+            probability = _forest_probability(tracker.transform_one(values))
             score = state.update(probability, values[3], values[7], threshold)
             return score, (detector or local_detector).update(values)
 
@@ -475,33 +484,15 @@ def predict_reading(
             "regime_shift_detected": False,
         }
 
-    # Direct float32 NumPy array shape (1, 8) avoiding float64->float32 copy and DataFrame overhead
-    row_arr32 = np.array([vals], dtype=np.float32)
-
-    # Sub-10ms optimized Cython tree evaluation (bit-for-bit identical to model.predict_proba)
-    if _trees is not None and _tree_leaf_probs is not None:
-        tot0 = 0.0
-        tot1 = 0.0
-        for t, leaf_table in zip(_trees, _tree_leaf_probs):
-            nid = int(t.apply(row_arr32)[0])
-            row_p = leaf_table[nid]
-            tot0 += row_p[0]
-            tot1 += row_p[1]
-        probabilities = (tot0 / _n_trees, tot1 / _n_trees)
-    else:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            probabilities = model.predict_proba(row_arr32)[0]
-
-    anomaly_probability = float(probabilities[ANOMALY_INDEX])
     key = asset_id if asset_id is not None else sensor_reading.get("asset_id")
     if key is None:
         # Existing anonymous callers request an independent point observation.
+        anomaly_probability = _forest_probability(BaselineTracker().transform_one(vals))
         drift = (drift_detector or _anonymous_detector).update(vals)
     else:
         if not isinstance(key, str) or not key.strip():
             raise ValueError("asset_id must be a non-empty string")
-        anomaly_probability, drift = monitor.update(key, vals, anomaly_probability, drift_detector)
+        anomaly_probability, drift = monitor.update(key, vals, drift_detector)
     is_anomaly = anomaly_probability >= threshold
 
     # Compute detailed per-alert sensor attribution

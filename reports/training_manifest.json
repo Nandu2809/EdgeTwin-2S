@@ -1,7 +1,7 @@
 {
-  "model_sha256": "a6deb3009a65e3a46c3a7c660ea1fe9f9b3342daa6bb40272cdeecbef41d6fc4",
+  "model_sha256": "d780588076c5ef511bcddb208ac18d723197ab8ccf17b061800e2a9fefeaeb60",
   "manifest_version": "1.0.0",
-  "created_timestamp": "2026-12-14T18:14:01.016435",
+  "created_timestamp": "2026-12-14T18:42:26.050966",
   "dataset_name": "SKAB (Skoltech Anomaly Benchmark)",
   "dataset_files": {
     "other/1.csv": {
@@ -138,6 +138,19 @@
     "val_test_overlap_isolated_rows": 0,
     "leakage_status": "ZERO_LEAKAGE_VERIFIED"
   },
+  "feature_transform": {
+    "baseline_samples": 50,
+    "rolling_window": 10,
+    "statistics": [
+      "deviation",
+      "z",
+      "previous_mean_deviation",
+      "previous_std",
+      "delta",
+      "absolute_z"
+    ],
+    "ratio": "Pressure / max(flow, 1)"
+  },
   "training_hyperparameters": {
     "algorithm": "RandomForestClassifier",
     "n_estimators": 300,
@@ -158,12 +171,12 @@
     "label_column": "anomaly"
   },
   "calibration": {
-    "decision_threshold": 0.26,
-    "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.01"
+    "decision_threshold": 0.91,
+    "selection_criterion": "Maximize validation F1 while bounding FPR <= 0.015"
   },
   "artifact_provenance": {
     "primary_model_path": "models/random_forest.joblib",
-    "primary_model_sha256": "a6deb3009a65e3a46c3a7c660ea1fe9f9b3342daa6bb40272cdeecbef41d6fc4",
+    "primary_model_sha256": "d780588076c5ef511bcddb208ac18d723197ab8ccf17b061800e2a9fefeaeb60",
     "secondary_model_path": null,
     "secondary_model_status": "DEDUPLICATED (redundant scripts/models/ copy eliminated)",
     "model_version": "2.0.0-calibrated",
